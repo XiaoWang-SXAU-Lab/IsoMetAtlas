@@ -1,0 +1,49 @@
+# Run outputs and data
+work/
+data/
+*.mzML
+*.mzXML
+*.raw
+*.wiff
+*.featureXML
+*.consensusXML
+*.parquet
+*.csv
+*.tsv
+*.log
+*.tmp
+*.zip
+
+# Build outputs
+target/
+node_modules/
+dist/
+bin/
+*.exe
+
+# Local env and editor files
+.env
+.env.local
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# OpenMS binaries / sidecars should never be committed
+openms/
+*.dll
+*.so
+*.dylib
+
+# Python
+__pycache__/
+*.pyc
+
+# Local review material and third-party workstation tools
+/review-probes/
+/tools/
+/review-tmp/
+*.pem
+*.key
+.env.*
+!.env.example

@@ -1,0 +1,29 @@
+name: isometatlas
+
+services:
+  openms:
+    image: ${OPENMS_IMAGE:-quay.io/biocontainers/openms:3.6.0--hc52dbad_0}
+    working_dir: /work
+    entrypoint: ["/bin/bash", "-lc"]
+    command: ["sleep infinity"]
+    tty: true
+    volumes:
+      - ${DEMO_INPUT_ROOT:-../../IsoMetAtlas_handoff_20261119_1852/05-IsoMetAtlas/01_Demo/NEG}:/data:ro
+      - ../work:/work
+
+  # M3: Go API
+  # backend:
+  #   build: ../backend
+  #   depends_on: [openms]
+  #   ports: ["8080:8080"]
+
+  # M2: Rust engine
+  # engine:
+  #   build: ../engine
+  #   volumes:
+  #     - ../work:/work
+
+  # M4: Vue build served by the Go API (or a static web server)
+  # web:
+  #   build: ../web
+  #   ports: ["5173:80"]

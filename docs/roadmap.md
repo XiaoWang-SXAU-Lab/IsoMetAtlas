@@ -1,0 +1,203 @@
+# Roadmap
+
+## M0 — Skeleton and contracts (done)
+
+- [x] New repository at `D:\SynologyDrive\SynologyDrive\09-IsoMetAtlas`
+- [x] Apache-2.0 license
+- [x] Architecture, data contracts, scientific boundaries and ADRs
+- [x] OpenMS container worker definition and pilot configuration
+- [ ] First OpenMS run on the four demo mzML files (M1)
+
+## M1 — OpenMS preprocessing pilot
+
+**Goal:** prove the OpenMS data contract and baseline parameters on the four
+demo files (Blank / Label / Mock / QC, negative mode, Thermo Orbitrap,
+centroided mzML).
+
+Pipeline:
+
+```text
+FeatureFinderMetabo
+  → MapAlignerPoseClustering (reference = QC)
+  → FeatureLinkerUnlabeledKD
+  → consensusXML
+  → TSV/CSV (+ Parquet if supported)
+```
+
+Acceptance criteria:
+
+- [x] all four mzML files processed without errors;
+- [x] per-sample `featureXML`, aligned `featureXML`, transformation XML;
+- [x] blank features retained for blank filtering, but blanks are not used as
+      alignment anchors or biological-consensus members;
+- [x] `consensus.consensusXML` + inspectable TSV/CSV/Parquet;
+- [x] `manifest.json` with input hashes, image ID, parameters, commands,
+      timings, exit codes, output hashes;
+- [x] `STATUS` and per-step logs;
+- [x] run directory is immutable (a new run uses a new `run_id`);
+- [x] no R, tidymass, xcms or MGF in the runtime path;
+- [x] feature counts and RT/m/z ranges compared descriptively with the legacy
+      xcms/tidymass tables (not a parity target).
+
+**Results:** `docs/m1-results-20261130.md`.
+
+Key findings:
+
+- Feature detection: Blank 12,694; Label 30,375; Mock 26,627; QC 26,130.
+- Default `MapAlignerPoseClustering` parameters found zero pairs; the loosened
+  pilot parameters produced plausible Label/Mock transformations but a
+  suspicious Blank transformation.
+- Pre-alignment vs linker-internal RT transformation changed the biological
+  consensus by only 9 size-3 features; pre-alignment is optional on this data.
+- OpenMS finds many more features/singletons than the legacy xcms table; this
+  is expected and not a parity target.
+
+Open questions to record, not hide:
+
+- FeatureFinderMetabo parameter sensitivity (`noise_threshold_int`,
+  `chrom_fwhm`, `chrom_peak_snr`) must be measured in a separate run.
+- Some MS2 precursors may have no MS1 feature; that is an MS2-only/feature-gap
+  question for M2, not an excuse to drop spectra.
+- OpenMS feature boundaries are not ground truth; no identity or FDR claim.
+- Whether to use pre-alignment at all should be decided per dataset with a
+  fixed-input comparison, not by default.
+
+## M1.5 — Full C18 dataset + external conversion (internal test)
+
+Goal: run the full C18 dataset with user-provided/external mzML conversion.
+Conversion is **not packaged**; the local converter is a development helper.
+
+Dataset: `D:/BaiduNetdiskDownload/C18 banjixing`
+
+```text
+pos: 30 RAW  (7 QC, 4 blank, 1 IS, 9 C12, 9 C13)
+neg: 29 RAW  (7 QC, 3 blank, 1 IS, 9 C12, 9 C13)
+total: 59 RAW, 7.7 GB
+```
+
+Tasks:
+
+- [x] inventory files and sample roles (`scripts/dataset_inventory.py`)
+- [x] conversion advice presets (`configs/conversion-presets.json`, ADR 0006)
+- [x] confirm full-scan DDA and choose the DDA branch
+- [x] convert one QC RAW and inspect centroid/MS2/RT metadata
+- [x] convert all 59 RAW to mzML (ThermoRawFileParser internal test; 0 failures)
+- [x] verify all 59 mzML (centroid, MS2 selected ion, RT unit)
+- [x] run FeatureFinderMetabo on all 59 files with the baseline preset
+- [x] per-polarity consensus (blanks excluded)
+- [x] record full-run timing, feature counts and failure handling
+
+Acceptance:
+
+- conversion manifest with image digest, centroid mode, hashes and logs;
+- OpenMS consumes only mzML;
+- no vendor DLLs in the application;
+- full-run report and audit.
+
+## M1.6 — Parameter tuning, presets and AI-copilot interface
+
+Goal: let wet-lab users get a sensible parameter set without knowing OpenMS
+parameter names.
+
+Tasks:
+
+- [x] acquisition-mode gate: ask DDA vs DIA before any tuning;
+- [x] conversion advisor: vendor/mode-specific advice, Waters MSE/HDMSE/SONAR
+      warnings, no packaged converter;
+- [x] method-metadata wizard: instrument, column, flow, gradient, polarity,
+      sample types, goals, budget (MCP `recommend_preset`);
+- [x] preset mapping from LC/instrument conditions to parameter ranges;
+- [x] deterministic tuning harness on QC + blank + representative biological
+      samples (QC reproducibility, blank specificity, coverage, runtime);
+- [x] held-out QC validation (neg + pos);
+- [x] MCP server exposing inventory/preset/conversion/tuning/score tools;
+- [x] project skill guiding the AI-copilot through the workflow;
+- [x] readable tuning report with Pareto front and limitations
+      (`docs/full-c18-final-report-20261201.md`).
+
+Acceptance:
+
+- the LLM never decides pass/fail; it explains deterministic scores;
+- tuning and validation samples are disjoint;
+- the recommended parameters are reproducible from a manifest;
+- a wet-lab user only answers LC/instrument/goal questions.
+
+## M2 — Rust MS1–MS2 association engine
+
+**Goal:** replace the tidymass/MGF matching path with a scan-level, per-sample,
+auditable Rust implementation.
+
+Scope:
+
+- `mzdata` reads mzML; extract MS1 centroids and MS2:
+  `precursor.selectedIon.mz`, `charge`, `isolationWindow`, `scan RT`;
+- ingest OpenMS `featureXML` (or CSV/Parquet export);
+- associate MS2 to features **within one raw run, before filtering**;
+- candidate scoring: m/z error, RT distance to feature apex, intensity,
+  charge/adduct/isotope consistency;
+- one-to-one assignment (greedy/Hungarian) or explicit ambiguity flags:
+  `unique`, `shared_best_owner`, `shared_non_owner`, `ambiguous`, `no_feature`;
+- keep MS2-only spectra in a separate table;
+- output Parquet/JSON with all evidence columns;
+- audit report: per-MS2 assignment counts, shared spectra, RT/m/z error
+  distributions, comparison with a CD/tidymass reference at the MS2-scan level.
+
+Acceptance criteria:
+
+- [x] same data, per-sample counts reproducible (first check: QC_01);
+- [x] every MS2 scan is either assigned or explicitly `no_feature`;
+- [x] no silent one-to-many collapse (`unique` / `shared_best_owner` /
+      `shared_non_owner` / `ambiguous`);
+- [x] MS2-only spectra retained (`no_feature` rows);
+- [x] CSV/JSON evidence output with engine version and tolerances;
+- [x] Parquet output (Arrow/Parquet 60.2, Rust round-trip test);
+- [x] batch mode across all samples and both polarities (59/59 succeeded);
+- [x] baseline-vs-tuned comparison at the MS2-scan level
+      (`docs/m2-batch-20261201.md`);
+- [ ] cross-tool comparison at the MS2-scan level (CD / tidymass), not raw
+      "features with MS2" counts; harness implemented in
+      `scripts/compare_ms2_reference.py`, reference export pending;
+- [x] run against tuned feature tables, not only baseline;
+- [x] no MGF.
+
+## M3 — Go API and job orchestration
+
+- [x] job model: job → status → command/log/artifact (project → run → step is
+      still a later refinement);
+- [x] invoke OpenMS container and Rust CLI with isolated run directories;
+- [ ] upload/register mzML, choose reference sample and parameters;
+- [x] status, logs, cancellation (retries still pending);
+- [ ] SQLite for desktop, PostgreSQL for server (MVP uses an atomic JSON store);
+- [x] static file serving for Vue;
+- [x] file-backed job store, process runners, artifact index.
+
+## M4 — Vue application
+
+- [x] job dashboard: create Rust/OpenMS jobs, poll status, view logs/artifacts;
+- [ ] upload/register files and configure a full run;
+- [ ] feature table browser (Parquet/CSV);
+- [ ] MS1/MS2 assignment viewer with ambiguity flags;
+- [ ] feature-network and annotation views with ECharts.
+
+## M5 — Networks and annotation
+
+- feature network construction (isotope/adduct/ISF/RT/abundance);
+- spectral library matching (HMDB/MassBank/MoNA/PlantCyc/KEGG) in Rust;
+- carbon/¹³C consistency checks;
+- candidate evidence tables and audit reports.
+
+## M6 — Validation and packaging
+
+- compare Rust association with CD and legacy tidymass/xcms at the MS2-scan
+  level;
+- parameter sensitivity and reproducibility runs;
+- package OpenMS sidecar per platform; Rust and Go binaries;
+- license/third-party notices;
+- server Docker Compose and desktop installers.
+
+## Explicitly deferred
+
+- vendor RAW readers (Thermo/Waters/Agilent/Sciex/Shimadzu) in the product;
+- full OpenMS reimplementation in Rust;
+- compound identity or library admission;
+- calibrated FDR/accuracy claims.

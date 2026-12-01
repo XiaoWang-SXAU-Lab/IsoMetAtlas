@@ -1,0 +1,73 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"syscall"
+	"time"
+
+	"isometatlas/backend/internal/api"
+	"isometatlas/backend/internal/jobs"
+)
+
+func main() {
+	addr := flag.String("addr", envOr("ISOMETATLAS_ADDR", "127.0.0.1:8080"), "HTTP listen address")
+	dataDir := flag.String("data-dir", envOr("ISOMETATLAS_DATA_DIR", "work/api"), "job metadata and log directory")
+	engineName := "imat-engine"
+	if runtime.GOOS == "windows" {
+		engineName += ".exe"
+	}
+	engineBin := flag.String("engine-bin", envOr("ISOMETATLAS_ENGINE_BIN", filepath.Join("engine", "target", "release", engineName)), "Rust engine binary")
+	dockerBin := flag.String("docker-bin", envOr("ISOMETATLAS_DOCKER_BIN", "docker"), "docker executable")
+	webDir := flag.String("web-dir", envOr("ISOMETATLAS_WEB_DIR", filepath.Join("web", "dist")), "built Vue directory")
+	maxJobs := flag.Int("max-jobs", 2, "maximum concurrently executing jobs")
+	flag.Parse()
+
+	manager, err := jobs.NewManager(jobs.Config{
+		DataDir:           *dataDir,
+		EngineBin:         *engineBin,
+		DockerBin:         *dockerBin,
+		MaxConcurrentJobs: *maxJobs,
+	})
+	if err != nil {
+		log.Fatalf("jobs: %v", err)
+	}
+
+	handler := api.New(manager, *webDir)
+	server := &http.Server{
+		Addr:              *addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	go func() {
+		log.Printf("isometatlas-api listening on http://%s", *addr)
+		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("http: %v", err)
+		}
+	}()
+
+	<-ctx.Done()
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		log.Printf("shutdown: %v", err)
+	}
+}
+
+func envOr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}

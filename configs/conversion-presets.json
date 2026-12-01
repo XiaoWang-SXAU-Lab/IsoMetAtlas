@@ -1,0 +1,166 @@
+{
+  "thermo": {
+    "label": "Thermo Fisher",
+    "dda": {
+      "support": "good",
+      "recommended": "ProteoWizard msconvert or ThermoRawFileParser",
+      "msconvert_command": "msconvert sample.raw --mzML --zlib --64 --filter \"peakPicking vendor msLevel=1-\" -o out",
+      "checks": [
+        "vendor peak picking is usually available from .raw",
+        "ThermoRawFileParser is a good alternative, especially for lock-mass handling",
+        "confirm MS2 precursor m/z and RT seconds in the output"
+      ]
+    },
+    "dia": {
+      "support": "partial",
+      "recommended": "msconvert for format conversion; OpenSWATH/DIAMetAlyzer or an external DIA tool for analysis",
+      "checks": [
+        "DIA is not the same as DDA feature finding; do not apply the FeatureFinderMetabo tuning workflow blindly",
+        "confirm isolation windows and MS2 metadata survive conversion"
+      ]
+    }
+  },
+  "agilent": {
+    "label": "Agilent",
+    "dda": {
+      "support": "good",
+      "recommended": "ProteoWizard msconvert",
+      "msconvert_command": "msconvert sample.d --mzML --zlib --filter \"peakPicking vendor msLevel=1-\" -o out",
+      "checks": [
+        "vendor peak picking generally works",
+        "verify .d layout before batch conversion"
+      ]
+    },
+    "dia": {
+      "support": "partial",
+      "recommended": "msconvert for conversion; DIA-specific analysis tool for quantification",
+      "checks": [
+        "All-Ions / DIA modes need DIA-aware extraction",
+        "do not assume DDA-style MS2-to-feature assignment"
+      ]
+    }
+  },
+  "sciex": {
+    "label": "SCIEX",
+    "dda": {
+      "support": "partial",
+      "recommended": "ProteoWizard msconvert",
+      "msconvert_command": "msconvert sample.wiff --mzML --zlib --filter \"peakPicking vendor msLevel=1-\" -o out",
+      "checks": [
+        "the .wiff.scan companion file is required",
+        "precursor charge inference is limited; verify charges",
+        "vendor peak picking may be limited for some models"
+      ]
+    },
+    "dia": {
+      "support": "partial",
+      "recommended": "msconvert for conversion; OpenSWATH / DIA-NN / MS-DIAL for SWATH analysis",
+      "checks": [
+        "DIA/SWATH conversion is not the same as DIA quantification",
+        "verify isolation windows and precursor metadata"
+      ]
+    }
+  },
+  "bruker": {
+    "label": "Bruker",
+    "dda": {
+      "support": "partial",
+      "recommended": "Bruker tools / timsrust / OpenMS opentims-aware readers",
+      "msconvert_command": "msconvert sample.d --mzML --combineIonMobilitySpectra -o out",
+      "checks": [
+        "TDF data is already centroided; msconvert rejects peakPicking vendor",
+        "use --combineIonMobilitySpectra for downstream spectra",
+        "ion mobility must be kept if it is part of the question"
+      ]
+    },
+    "dia": {
+      "support": "not_recommended_without_validation",
+      "recommended": "Bruker diaPASEF-aware tools; do not flatten 3D data blindly",
+      "checks": [
+        "diaPASEF loses ion mobility in many 2D pipelines",
+        "use timsrust/OpenMS or vendor tools that preserve IM"
+      ]
+    }
+  },
+  "waters": {
+    "label": "Waters",
+    "dda": {
+      "support": "partial",
+      "recommended": "ProteoWizard msconvert (CWT peak picking or vendor-processed data)",
+      "msconvert_command": "msconvert sample.raw --mzML --zlib --filter \"peakPicking cwt msLevel=1-\" -o out",
+      "checks": [
+        "the vendor peakPicking filter is often unavailable for Waters; do not assume vendor centroiding",
+        "MSE/HDMSE/SONAR are DIA modes, not DDA",
+        "for processed data, Waters Symphony / Data Connect may be required"
+      ]
+    },
+    "dia_mse": {
+      "support": "not_recommended_with_msconvert_alone",
+      "recommended": "Waters Symphony / Data Connect / vendor software for peak picking and deconvolution",
+      "checks": [
+        "msconvert can convert continuum data, but does not perform vendor-equivalent MSE peak detection/deconvolution",
+        "do not treat converted MSE spectra as a validated DDA-style feature table"
+      ]
+    },
+    "dia_hdmse": {
+      "support": "not_recommended_with_msconvert_alone",
+      "recommended": "Waters Symphony / vendor tools; ion-mobility-aware processing",
+      "checks": [
+        "HDMSE adds drift time; flattening loses the ion-mobility dimension",
+        "msconvert is not a substitute for vendor deconvolution"
+      ]
+    },
+    "dia_sonar": {
+      "support": "not_recommended_with_msconvert_alone",
+      "recommended": "Waters Symphony / vendor software",
+      "checks": [
+        "SONAR needs vendor-specific quadrupole/m/z deconvolution",
+        "msconvert format conversion is not SONAR processing"
+      ]
+    }
+  },
+  "shimadzu": {
+    "label": "Shimadzu",
+    "dda": {
+      "support": "verify",
+      "recommended": "ProteoWizard msconvert or vendor converter",
+      "checks": [
+        "verify vendor reader and peak picking on a test file",
+        "confirm MS2 precursor and RT metadata"
+      ]
+    },
+    "dia": {
+      "support": "verify",
+      "recommended": "DIA-specific tool after conversion",
+      "checks": [
+        "do not assume DDA-style feature detection"
+      ]
+    }
+  },
+  "generic": {
+    "label": "Unknown vendor",
+    "dda": {
+      "support": "verify",
+      "recommended": "Use the vendor's own converter or ProteoWizard if supported; provide mzML",
+      "checks": [
+        "centroid spectra",
+        "MS2 precursor m/z and charge",
+        "RT in seconds",
+        "record converter name/version and centroiding method"
+      ]
+    },
+    "dia": {
+      "support": "not_assumed",
+      "recommended": "Use vendor software and a DIA-specific analysis tool",
+      "checks": [
+        "DIA is a separate analysis branch",
+        "do not apply DDA FeatureFinderMetabo tuning without validation"
+      ]
+    }
+  },
+  "notes": [
+    "There is no standard Waters acquisition mode called MST. The user likely means MSE (alternating low/high collision energy), HDMSE (MSE + ion mobility) or SONAR; Waters SELECT SERIES MRT is an instrument, not a DIA mode.",
+    "msconvert is a format converter, not a DIA deconvolution engine. For Waters MSE/HDMSE/SONAR, Waters recommends Symphony/Data Connect or vendor processing for peak picking/deconvolution.",
+    "The product consumes mzML. Conversion is user-provided and not packaged."
+  ]
+}

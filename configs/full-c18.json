@@ -1,0 +1,76 @@
+{
+  "dataset_id": "C18-banjixing-20261029",
+  "raw_root": "D:/BaiduNetdiskDownload/C18 banjixing",
+  "work_dir": "work/full-c18",
+  "conversion": {
+    "external": true,
+    "acquisition_mode": "DDA",
+    "internal_test_image": "proteowizard/pwiz-skyline-i-agree-to-the-vendor-licenses:latest",
+    "centroid_mode": "vendor",
+    "fallback_centroid_mode": "cwt",
+    "workers": 4,
+    "note": "Product consumes user-provided mzML. This section is for the internal full-data test only."
+  },
+  "openms": {
+    "image": "quay.io/biocontainers/openms:3.6.0--hc52dbad_0",
+    "threads": 8,
+    "feature_finder": {
+      "extra_args": [
+        "-algorithm:common:noise_threshold_int",
+        "500",
+        "-algorithm:mtd:mass_error_ppm",
+        "10"
+      ]
+    }
+  },
+  "tuning": {
+    "polarity": "neg",
+    "tune_samples": [
+      "neg:QC_01",
+      "neg:QC_02",
+      "neg:QC_03",
+      "neg:BK_05",
+      "neg:soybean-C12-leaf-1",
+      "neg:soybean-C13-leaf-1"
+    ],
+    "validation_samples": [
+      "neg:QC_04",
+      "neg:QC_05",
+      "neg:QC_06",
+      "neg:QC_07"
+    ],
+    "baseline": {
+      "noise_threshold_int": 500,
+      "mass_error_ppm": 10,
+      "chrom_fwhm": 5,
+      "chrom_peak_snr": 3
+    },
+    "parameter_sets": [
+      {},
+      {"noise_threshold_int": 10000, "chrom_fwhm": 5},
+      {"noise_threshold_int": 30000, "chrom_fwhm": 5},
+      {"noise_threshold_int": 100000, "chrom_fwhm": 5},
+      {"noise_threshold_int": 10000, "chrom_fwhm": 8},
+      {"noise_threshold_int": 30000, "chrom_fwhm": 8},
+      {"noise_threshold_int": 100000, "chrom_fwhm": 8},
+      {"noise_threshold_int": 10000, "chrom_fwhm": 12},
+      {"noise_threshold_int": 30000, "chrom_fwhm": 12},
+      {"chrom_fwhm": 3},
+      {"chrom_peak_snr": 50},
+      {"mass_error_ppm": 5}
+    ],
+    "grid": {
+      "noise_threshold_int": [500, 10000, 30000, 100000],
+      "mass_error_ppm": [5, 10, 20],
+      "chrom_fwhm": [3, 5, 8, 12],
+      "chrom_peak_snr": [3, 10, 50]
+    },
+    "budget": 20,
+    "goals": {
+      "qc_reproducibility": 0.4,
+      "blank_specificity": 0.3,
+      "coverage": 0.2,
+      "runtime": 0.1
+    }
+  }
+}

@@ -1,0 +1,116 @@
+{
+  "orbitrap_c18_untargeted": {
+    "label": "Orbitrap / C18 / untargeted",
+    "instrument": "orbitrap",
+    "column": "c18",
+    "polarity": "both",
+    "baseline": {
+      "noise_threshold_int": 500,
+      "mass_error_ppm": 8,
+      "chrom_fwhm": 5,
+      "chrom_peak_snr": 3
+    },
+    "grid": {
+      "noise_threshold_int": [100, 500, 1000, 2000],
+      "mass_error_ppm": [5, 8, 12],
+      "chrom_fwhm": [3, 5, 8, 12],
+      "chrom_peak_snr": [3, 5, 10]
+    },
+    "notes": "Typical high-resolution Orbitrap C18 untargeted preset. Keep mass_error_ppm tight; tune noise_threshold_int against blanks."
+  },
+  "orbitrap_c18_semipolar": {
+    "label": "Orbitrap / C18 semi-polar / untargeted",
+    "instrument": "orbitrap",
+    "column": "c18",
+    "polarity": "both",
+    "baseline": {
+      "noise_threshold_int": 500,
+      "mass_error_ppm": 10,
+      "chrom_fwhm": 6,
+      "chrom_peak_snr": 3
+    },
+    "grid": {
+      "noise_threshold_int": [100, 500, 1000, 2000],
+      "mass_error_ppm": [5, 10, 15],
+      "chrom_fwhm": [3, 6, 10, 15],
+      "chrom_peak_snr": [3, 5, 10]
+    },
+    "notes": "C18 semi-polar method (e.g. C18 banjixing). Slightly wider default peak width than a pure reverse-phase method."
+  },
+  "qtof_c18_untargeted": {
+    "label": "QTOF / C18 / untargeted",
+    "instrument": "qtof",
+    "column": "c18",
+    "polarity": "both",
+    "baseline": {
+      "noise_threshold_int": 500,
+      "mass_error_ppm": 15,
+      "chrom_fwhm": 8,
+      "chrom_peak_snr": 3
+    },
+    "grid": {
+      "noise_threshold_int": [100, 500, 1000, 3000],
+      "mass_error_ppm": [10, 15, 20, 30],
+      "chrom_fwhm": [4, 8, 12, 20],
+      "chrom_peak_snr": [3, 5, 10]
+    },
+    "notes": "QTOF mass accuracy is usually looser than Orbitrap; do not reuse Orbitrap ppm values blindly."
+  },
+  "orbitrap_hilic_untargeted": {
+    "label": "Orbitrap / HILIC / untargeted",
+    "instrument": "orbitrap",
+    "column": "hilic",
+    "polarity": "both",
+    "baseline": {
+      "noise_threshold_int": 500,
+      "mass_error_ppm": 8,
+      "chrom_fwhm": 10,
+      "chrom_peak_snr": 3
+    },
+    "grid": {
+      "noise_threshold_int": [100, 500, 1000, 2000],
+      "mass_error_ppm": [5, 8, 12],
+      "chrom_fwhm": [5, 10, 15, 20],
+      "chrom_peak_snr": [3, 5, 10]
+    },
+    "notes": "HILIC peaks are often wider than C18; start with a wider chrom_fwhm."
+  },
+  "timsTOF_c18_untargeted": {
+    "label": "timsTOF / C18 / untargeted",
+    "instrument": "timstof",
+    "column": "c18",
+    "polarity": "both",
+    "baseline": {
+      "noise_threshold_int": 500,
+      "mass_error_ppm": 15,
+      "chrom_fwhm": 6,
+      "chrom_peak_snr": 3
+    },
+    "grid": {
+      "noise_threshold_int": [100, 500, 1000, 3000],
+      "mass_error_ppm": [10, 15, 20],
+      "chrom_fwhm": [3, 6, 10, 15],
+      "chrom_peak_snr": [3, 5, 10]
+    },
+    "notes": "OpenMS FeatureFinderMetabo does not use ion mobility here; if IM must be used, a different tool/extension is required."
+  },
+  "fallback_c18_untargeted": {
+    "label": "Unknown instrument / C18 / untargeted",
+    "instrument": "unknown",
+    "column": "c18",
+    "polarity": "both",
+    "baseline": {
+      "noise_threshold_int": 500,
+      "mass_error_ppm": 15,
+      "chrom_fwhm": 8,
+      "chrom_peak_snr": 3
+    },
+    "grid": {
+      "noise_threshold_int": [100, 500, 1000, 3000],
+      "mass_error_ppm": [8, 15, 25],
+      "chrom_fwhm": [4, 8, 12, 20],
+      "chrom_peak_snr": [3, 5, 10]
+    },
+    "notes": "Safe starting point when the instrument/vendor is unknown; always tune on QC and blanks."
+  }
+}

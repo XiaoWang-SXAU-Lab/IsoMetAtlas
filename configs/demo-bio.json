@@ -1,0 +1,70 @@
+{
+  "project": "IsoMetAtlas",
+  "run_id": "openms-demo-bio-001",
+  "mode": "negative",
+  "input_root": "D:/SynologyDrive/SynologyDrive/IsoMetAtlas_handoff_20261119_1852/05-IsoMetAtlas/01_Demo/NEG",
+  "samples": [
+    {
+      "id": "Label",
+      "role": "label",
+      "file": "Label/soybean-C13-leaf-1.mzML"
+    },
+    {
+      "id": "Mock",
+      "role": "mock",
+      "file": "Mock/soybean-C12-leaf-1.mzML"
+    },
+    {
+      "id": "QC",
+      "role": "qc",
+      "file": "QC/QC_01.mzML"
+    }
+  ],
+  "reference_sample": "QC",
+  "output_dir": "work/openms-demo-bio-001",
+  "openms": {
+    "image": "quay.io/biocontainers/openms:3.6.0--hc52dbad_0",
+    "threads": 4,
+    "feature_finder": {
+      "tool": "FeatureFinderMetabo",
+      "extra_args": [
+        "-algorithm:common:noise_threshold_int",
+        "500",
+        "-algorithm:mtd:mass_error_ppm",
+        "10"
+      ],
+      "notes": "Baseline anchored to the legacy xcms noise=500 / ppm~15 setting: noise_threshold_int=500, mass_error_ppm=10. OpenMS defaults are noise_threshold_int=10 and mass_error_ppm=20. Tune chrom_fwhm/chrom_peak_snr after this pilot; record every override in the manifest."
+    },
+    "aligner": {
+      "tool": "MapAlignerPoseClustering",
+      "extra_args": [
+        "-algorithm:pairfinder:second_nearest_gap",
+        "1.0",
+        "-algorithm:pairfinder:ignore_charge",
+        "true",
+        "-algorithm:max_num_peaks_considered",
+        "-1",
+        "-algorithm:superimposer:num_used_points",
+        "-1",
+        "-algorithm:pairfinder:distance_MZ:unit",
+        "ppm",
+        "-algorithm:pairfinder:distance_MZ:max_difference",
+        "20",
+        "-algorithm:pairfinder:distance_RT:max_difference",
+        "60"
+      ],
+      "notes": "Defaults (second_nearest_gap=2.0, 1000 peaks, 2000 used points) found zero pairs on this dense feature set and fell back to identity. These overrides are the minimal loosening that produced a linear fit (Mock vs QC: 9,869 pairs, slope 1.0076, intercept -1.58 s). Reference run is QC; keep transformation XML for audit."
+    },
+    "linker": {
+      "tool": "FeatureLinkerUnlabeledKD",
+      "extra_args": [],
+      "notes": "Start from defaults; record m/z and RT tolerances in the manifest."
+    }
+  },
+  "notes": [
+    "Inputs are already centroided mzML (Thermo Orbitrap, negative mode).",
+    "No MGF, no vendor RAW and no R are used at runtime.",
+    "This is a parameter-sensitivity pilot, not a validated quantitative method.",
+    "Blank excluded from alignment/linking in this run; it is retained for blank filtering. Four-sample openms-demo-002 is the diagnostic run."
+  ]
+}
