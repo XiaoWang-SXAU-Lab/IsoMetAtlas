@@ -3,28 +3,61 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::Result;
-use arrow::array::{
-    ArrayRef, BooleanArray, Float64Array, Int32Array, StringArray, UInt64Array,
-};
+use arrow::array::{ArrayRef, BooleanArray, Float64Array, Int32Array, StringArray, UInt64Array};
 use arrow::datatypes::{DataType, Field, Schema};
 use arrow::record_batch::RecordBatch;
 use parquet::arrow::ArrowWriter;
 use parquet::file::properties::WriterProperties;
 
-use crate::associate::{AssociateSummary, AssignmentRow};
+use crate::associate::{AssignmentRow, AssociateSummary};
+
+/// Column order must match `AssignmentRow` and the Parquet schema below.
+const ASSIGNMENT_HEADERS: [&str; 26] = [
+    "sample_id",
+    "ms2_id",
+    "ms2_scan_index",
+    "ms2_rt_seconds",
+    "precursor_mz",
+    "precursor_charge",
+    "precursor_source",
+    "isolation_lower",
+    "isolation_upper",
+    "isolation_target",
+    "feature_id",
+    "feature_mz",
+    "feature_rt_seconds",
+    "feature_intensity",
+    "feature_charge",
+    "mz_error_ppm",
+    "rt_error_seconds",
+    "assignment_score",
+    "candidate_rank",
+    "candidate_count",
+    "best_owner",
+    "assignment_quality",
+    "charge_match",
+    "mz_tol_ppm",
+    "rt_tol_seconds",
+    "engine_version",
+];
 
 pub fn ensure_parent(path: &Path) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)?;
-        }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
     }
     Ok(())
 }
 
 pub fn write_rows_csv(path: &Path, rows: &[AssignmentRow]) -> Result<()> {
     ensure_parent(path)?;
-    let mut writer = csv::Writer::from_path(path)?;
+    // Write the header explicitly so an empty table still has a schema and a
+    // non-empty table does not get a duplicated header.
+    let mut writer = csv::WriterBuilder::new()
+        .has_headers(false)
+        .from_path(path)?;
+    writer.write_record(ASSIGNMENT_HEADERS)?;
     for row in rows {
         writer.serialize(row)?;
     }
@@ -85,7 +118,9 @@ pub fn write_rows_parquet(path: &Path, rows: &[AssignmentRow]) -> Result<()> {
             rows.iter().map(|r| r.ms2_id.as_str()),
         )),
         Arc::new(UInt64Array::from(
-            rows.iter().map(|r| r.ms2_scan_index as u64).collect::<Vec<_>>(),
+            rows.iter()
+                .map(|r| r.ms2_scan_index as u64)
+                .collect::<Vec<_>>(),
         )),
         Arc::new(Float64Array::from(
             rows.iter().map(|r| r.ms2_rt_seconds).collect::<Vec<_>>(),
@@ -115,7 +150,9 @@ pub fn write_rows_parquet(path: &Path, rows: &[AssignmentRow]) -> Result<()> {
             rows.iter().map(|r| r.feature_mz).collect::<Vec<_>>(),
         )),
         Arc::new(Float64Array::from(
-            rows.iter().map(|r| r.feature_rt_seconds).collect::<Vec<_>>(),
+            rows.iter()
+                .map(|r| r.feature_rt_seconds)
+                .collect::<Vec<_>>(),
         )),
         Arc::new(Float64Array::from(
             rows.iter().map(|r| r.feature_intensity).collect::<Vec<_>>(),
@@ -133,10 +170,14 @@ pub fn write_rows_parquet(path: &Path, rows: &[AssignmentRow]) -> Result<()> {
             rows.iter().map(|r| r.assignment_score).collect::<Vec<_>>(),
         )),
         Arc::new(UInt64Array::from(
-            rows.iter().map(|r| r.candidate_rank as u64).collect::<Vec<_>>(),
+            rows.iter()
+                .map(|r| r.candidate_rank as u64)
+                .collect::<Vec<_>>(),
         )),
         Arc::new(UInt64Array::from(
-            rows.iter().map(|r| r.candidate_count as u64).collect::<Vec<_>>(),
+            rows.iter()
+                .map(|r| r.candidate_count as u64)
+                .collect::<Vec<_>>(),
         )),
         Arc::new(BooleanArray::from(
             rows.iter().map(|r| r.best_owner).collect::<Vec<_>>(),
@@ -170,6 +211,7 @@ pub fn write_rows_parquet(path: &Path, rows: &[AssignmentRow]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use arrow::array::RecordBatchReader;
     use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
     fn sample_row() -> AssignmentRow {
@@ -203,12 +245,15 @@ mod tests {
         }
     }
 
+    fn test_path(name: &str, extension: &str) -> std::path::PathBuf {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/test-tmp");
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join(format!("{}-{}.{}", name, std::process::id(), extension))
+    }
+
     #[test]
     fn parquet_roundtrip() {
-        let path = std::env::temp_dir().join(format!(
-            "imat-engine-parquet-test-{}.parquet",
-            std::process::id()
-        ));
+        let path = test_path("imat-engine-parquet-test", "parquet");
         write_rows_parquet(&path, &[sample_row()]).unwrap();
         let file = File::open(&path).unwrap();
         let reader = ParquetRecordBatchReaderBuilder::try_new(file)
@@ -222,6 +267,74 @@ mod tests {
         assert_eq!(schema.field(0).name(), "sample_id");
         assert_eq!(schema.field(20).name(), "best_owner");
         assert_eq!(schema.field(25).name(), "engine_version");
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn empty_csv_has_header_and_reads_back() {
+        let path = test_path("imat-engine-empty-csv", "csv");
+        write_rows_csv(&path, &[]).unwrap();
+        let mut reader = csv::Reader::from_path(&path).unwrap();
+        let headers: Vec<String> = reader
+            .headers()
+            .unwrap()
+            .iter()
+            .map(str::to_string)
+            .collect();
+        assert_eq!(headers, ASSIGNMENT_HEADERS);
+        assert_eq!(reader.records().count(), 0);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.lines().count(), 1);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn nonempty_csv_has_one_header_and_reads_back() {
+        let path = test_path("imat-engine-one-csv", "csv");
+        write_rows_csv(&path, &[sample_row()]).unwrap();
+        let mut reader = csv::Reader::from_path(&path).unwrap();
+        let headers: Vec<String> = reader
+            .headers()
+            .unwrap()
+            .iter()
+            .map(str::to_string)
+            .collect();
+        assert_eq!(headers, ASSIGNMENT_HEADERS);
+        assert_eq!(reader.records().count(), 1);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.lines().count(), 2); // header + one row
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn nullable_values_are_blank_in_csv() {
+        let path = test_path("imat-engine-nullable-csv", "csv");
+        let mut row = sample_row();
+        row.feature_id = None;
+        row.feature_mz = None;
+        row.precursor_charge = None;
+        write_rows_csv(&path, &[row]).unwrap();
+        let mut reader = csv::Reader::from_path(&path).unwrap();
+        let record = reader.records().next().unwrap().unwrap();
+        assert_ne!(record.get(4), Some("")); // precursor_mz still present
+        assert_eq!(record.get(5), Some("")); // precursor_charge null
+        assert_eq!(record.get(10), Some("")); // feature_id null
+        assert_eq!(record.get(11), Some("")); // feature_mz null
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn csv_and_parquet_schema_names_match() {
+        let path = test_path("imat-engine-empty-parquet", "parquet");
+        write_rows_parquet(&path, &[]).unwrap();
+        let file = File::open(&path).unwrap();
+        let reader = ParquetRecordBatchReaderBuilder::try_new(file)
+            .unwrap()
+            .build()
+            .unwrap();
+        let schema = reader.schema();
+        let names: Vec<&str> = schema.fields().iter().map(|f| f.name().as_str()).collect();
+        assert_eq!(names, ASSIGNMENT_HEADERS);
         let _ = std::fs::remove_file(path);
     }
 }

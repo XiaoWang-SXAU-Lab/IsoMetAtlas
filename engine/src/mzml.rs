@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use anyhow::{Context, Result};
-use mzdata::prelude::*;
+use anyhow::{Context, Result, bail};
 use mzdata::MZReader;
+use mzdata::prelude::*;
 use serde::{Deserialize, Serialize};
 
 /// One MS2 scan and its precursor metadata.
@@ -36,8 +36,8 @@ pub struct MzmlSummary {
 /// selected ion is missing we fall back to the isolation-window target and mark
 /// the source, rather than silently dropping the spectrum.
 pub fn read_ms2(path: &Path) -> Result<MzmlSummary> {
-    let reader = MZReader::open_path(path)
-        .with_context(|| format!("opening mzML {}", path.display()))?;
+    let reader =
+        MZReader::open_path(path).with_context(|| format!("opening mzML {}", path.display()))?;
 
     let mut ms1_count = 0;
     let mut ms2 = Vec::new();
@@ -94,4 +94,30 @@ pub fn read_ms2(path: &Path) -> Result<MzmlSummary> {
         ms2_with_any_precursor: with_any,
         ms2,
     })
+}
+
+/// Read the centroid peaks of one MS2 scan, keeping the most intense peaks.
+pub fn read_ms2_spectrum(
+    path: &Path,
+    scan_index: usize,
+    top_peaks: usize,
+) -> Result<Vec<(f64, f64)>> {
+    let reader =
+        MZReader::open_path(path).with_context(|| format!("opening mzML {}", path.display()))?;
+    for spectrum in reader {
+        if spectrum.ms_level() != 2 || spectrum.index() != scan_index {
+            continue;
+        }
+        let mut peaks: Vec<(f64, f64)> = spectrum
+            .peaks()
+            .iter()
+            .filter(|peak| peak.mz > 0.0 && peak.intensity > 0.0)
+            .map(|peak| (peak.mz, peak.intensity as f64))
+            .collect();
+        peaks.sort_by(|a, b| b.1.total_cmp(&a.1));
+        peaks.truncate(top_peaks.max(1));
+        peaks.sort_by(|a, b| a.0.total_cmp(&b.0));
+        return Ok(peaks);
+    }
+    bail!("MS2 scan {} not found in {}", scan_index, path.display())
 }

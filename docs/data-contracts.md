@@ -71,6 +71,19 @@ Role rules:
   slope/intercept with few anchors), flag it and fall back to identity rather
   than silently applying it.
 
+Path safety:
+
+- `polarity` and `normalized_id` are single path components: they must not
+  contain `/`, `\`, `:`, NUL, `.` or `..`.
+- `features_template` is relative to the features root and uses `/` separators;
+  backslashes, absolute paths, drive-qualified paths, UNC paths and `..`
+  components are rejected.
+- The expanded feature path must resolve inside the features root (including
+  through existing symlinks), and the final assignment/Parquet/summary paths
+  must resolve inside the run output root.
+- Two samples that map to the same output path (compared case-insensitively for
+  Windows) are rejected before any output is written.
+
 ## 3. OpenMS outputs
 
 | Artifact | Producer | Meaning |
@@ -145,6 +158,11 @@ Rules:
 - association happens **per sample, before feature filtering/normalization**;
 - one MS2 may have multiple candidate features, but only one `best_owner` per
   spectrum unless ties are explicitly marked ambiguous;
+- `ms2_assigned` counts scans with exactly one `best_owner`
+  (`unique + shared_best_owner`); `ambiguous` scans have no owner and are
+  counted separately, never in `ms2_assigned`;
+- `rt_tol_seconds = 0` means exact RT match; `mz_tol_ppm` must be finite and
+  greater than 0, and `rt_tol_seconds` must be finite and >= 0;
 - MS2-only spectra are retained, never silently dropped;
 - the same MS2 must not be counted twice as independent evidence.
 

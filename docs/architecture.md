@@ -147,8 +147,8 @@ Vue + ECharts
 4. **Vendor conversion is external and advised, not packaged.** Users convert
    RAW to mzML with their own licensed tools; the product gives vendor/mode
    guidance and rejects ambiguous inputs. Vendor DLLs are never bundled.
-5. **OpenMS is a sidecar/container.** BSD-3-Clause, no R, no copyleft on the
-   application. The CLI/file interface keeps versions and failures isolated.
+5. **OpenMS is a sidecar/container.** BSD-3-Clause with permissive
+   dependencies. The CLI/file interface keeps versions and failures isolated.
 6. **Rust owns downstream logic.** Table operations, graph construction,
    spectral cosine, database lookup and scoring are deterministic and auditable.
 7. **Go owns orchestration and API.** No cgo, no embedding; job isolation,

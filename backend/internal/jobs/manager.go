@@ -16,6 +16,7 @@ type Config struct {
 	DataDir           string
 	EngineBin         string
 	DockerBin         string
+	OpenMSRoot        string
 	MaxConcurrentJobs int
 }
 
@@ -58,7 +59,7 @@ func (m *Manager) Create(kind string, req map[string]any) (*Job, error) {
 			return nil, err
 		}
 	case "openms_featurefinder":
-		if _, err := buildFeatureFinder(req, m.cfg.DockerBin); err != nil {
+		if _, err := buildFeatureFinder(req, m.cfg.DockerBin, m.cfg.OpenMSRoot); err != nil {
 			return nil, err
 		}
 	default:
@@ -70,7 +71,9 @@ func (m *Manager) Create(kind string, req map[string]any) (*Job, error) {
 		Kind:      kind,
 		Status:    StatusQueued,
 		CreatedAt: now(),
-		Request:   req,
+		// The caller may keep and mutate the request map after Create returns;
+		// the goroutine must read an independent copy.
+		Request: cloneRequest(req),
 	}
 	if err := m.store.Save(job); err != nil {
 		return nil, err
@@ -79,8 +82,11 @@ func (m *Manager) Create(kind string, req map[string]any) (*Job, error) {
 	m.mu.Lock()
 	m.cancels[job.ID] = cancel
 	m.mu.Unlock()
+	// Take the snapshot before the goroutine starts mutating the internal job;
+	// cloning after `go m.execute` would race with status/started-at writes.
+	snapshot := cloneJob(job)
 	go m.execute(ctx, job)
-	return job, nil
+	return snapshot, nil
 }
 
 func (m *Manager) Get(id string) (*Job, bool) {
@@ -164,7 +170,7 @@ func (m *Manager) runAssociate(ctx context.Context, job *Job, logFile *os.File) 
 }
 
 func (m *Manager) runFeatureFinder(ctx context.Context, job *Job, logFile *os.File) execResult {
-	spec, err := buildFeatureFinder(job.Request, m.cfg.DockerBin)
+	spec, err := buildFeatureFinder(job.Request, m.cfg.DockerBin, m.cfg.OpenMSRoot)
 	if err != nil {
 		return execResult{ExitCode: -1, Err: err}
 	}
@@ -203,7 +209,9 @@ func (m *Manager) runFeatureFinder(ctx context.Context, job *Job, logFile *os.Fi
 			}
 			started := time.Now()
 			execSpec := step.Spec
-			execSpec.Args = withContainerName(execSpec.Args, containerName(job.ID, i))
+			if !spec.Native {
+				execSpec.Args = withContainerName(execSpec.Args, containerName(job.ID, i))
+			}
 			res := m.runner.Run(ctx, execSpec, locked)
 			o := outcome{
 				SampleID: step.SampleID,
@@ -219,7 +227,7 @@ func (m *Manager) runFeatureFinder(ctx context.Context, job *Job, logFile *os.Fi
 	}
 	wg.Wait()
 
-	if ctx.Err() != nil {
+	if ctx.Err() != nil && !spec.Native {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		for i := range spec.Steps {
 			m.runner.Run(cleanupCtx, ExecSpec{
@@ -237,9 +245,14 @@ func (m *Manager) runFeatureFinder(ctx context.Context, job *Job, logFile *os.Fi
 			succeeded++
 		}
 	}
+	mode := "docker"
+	if spec.Native {
+		mode = "native"
+	}
 	summary := map[string]any{
 		"job_id":    job.ID,
 		"kind":      job.Kind,
+		"mode":      mode,
 		"image":     spec.Image,
 		"params":    spec.Params,
 		"workers":   spec.Workers,

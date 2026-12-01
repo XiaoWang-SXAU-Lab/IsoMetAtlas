@@ -3,8 +3,8 @@
 Status: **M4 scaffold implemented** — job dashboard with create, poll,
 log, artifact and cancel controls. Feature-table and MS1/MS2 viewers are next.
 
-The UI talks only to the Go API. It never reads OpenMS XML or mzML directly in
-production.
+The UI talks to the Go API; OpenMS XML and mzML are handled by the backend
+services.
 
 ## Develop
 

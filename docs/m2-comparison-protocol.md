@@ -56,6 +56,22 @@ Optional columns:
 | `assignment_quality` | quality transition audit |
 | `is_best` | restrict to best candidates |
 
+Reference assignment semantics:
+
+- `assignment_quality = unique` or `shared_best_owner` marks an owner;
+  `ambiguous`, `shared_non_owner`, `no_feature` and `no_precursor` do not.
+- If quality metadata is absent, `is_best` marks the owner row. If neither is
+  present, a scan with exactly one distinct `feature_id` is treated as an
+  assigned candidate; multiple distinct candidates are
+  `ref_unresolved_multi_candidate` and are **not** collapsed into an owner.
+- `ref_multi_feature_ms2` counts distinct feature IDs, not duplicate rows.
+- Reference keys are normalized to `<sample>|scan=<int>`: bare scan indices,
+  `scan=N`, full keys and leading zeros all resolve to the same key. A full-key
+  sample or scan that conflicts with the sample/scan columns or
+  `--sample-prefix` is rejected instead of silently matched.
+- Geometry agreement is only evaluated when both owner sides have finite m/z
+  and RT; missing geometry is excluded from the denominator.
+
 Run:
 
 ```bash

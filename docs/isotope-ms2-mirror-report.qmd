@@ -1,0 +1,174 @@
+---
+title: "IsoMetAtlas 同位素识别与 MS2 镜像验证"
+subtitle: "C18 banjixing · C12/C13 轻重峰候选配对"
+date: "2026-12-01"
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    toc-title: "目录"
+    theme: cosmo
+    embed-resources: true
+    fig-cap-location: bottom
+    page-layout: full
+execute:
+  enabled: false
+---
+
+## 摘要
+
+这一版做了三件事：
+
+1. 从 OpenMS consensus 表识别同位素链（M、M+1、M+2 等）；
+2. 基于 C12/C13 分组生成轻重峰候选配对，并给出 `clean` 候选；
+3. 用 MS2 碎片谱做镜像验证：重峰碎片按 `n × 1.003355 / z` 平移后，与轻峰碎片比较。
+
+这份报告展示 C18 数据的整体结果和 4 组代表性镜像谱图：
+
+- 2 组 `supported` 例子（neg、pos）；
+- 1 组 `supported_ambiguous` 例子：同一个 light feature 有两个不同的 heavy 候选都通过 MS2 镜像；
+- 1 组 `rejected` 反例：不平移时谱图相似，按标记差平移后反而不匹配。
+
+> 这些是**候选证据**，不是最终的化合物身份。MS2 镜像能排除很多假配对，但不能单独决定 `n_13C`，还需要同位素 envelope / 碳数一致性。
+
+## 数据与流程
+
+输入为 `C18-banjixing` 的 59 个样本；consensus 表每个 polarity 26 个样本（9 C12、9 C13、7 QC、1 内标，blank 排除）。
+
+```text
+OpenMS consensus TSV
+        │
+        ├─ isotope: 同位素链识别 + C12/C13 候选配对
+        │       → light-heavy-pairs-clean.csv
+        │
+        └─ ms2-mirror: assignment 表找到 MS2 扫描
+                → mzML 读取碎片峰
+                → 按 n × 1.003355 / z 平移后做镜像 cosine
+```
+
+## 整体结果
+
+### 同位素识别与候选配对
+
+| 指标 | neg | pos |
+|---|---:|---:|
+| Consensus features | 135,314 | 150,458 |
+| 同位素链 feature | 41,504 | 43,335 |
+| Light candidates | 37,023 | 42,156 |
+| Heavy candidates | 54,921 | 62,601 |
+| Pair candidate rows | 38,195 | 44,890 |
+| Clean pair rows | 5,114 | 5,173 |
+| Clean 涉及 light features | 2,516 | 2,618 |
+
+### MS2 镜像验证
+
+| 指标 | neg | pos |
+|---|---:|---:|
+| 检查的 clean 对 | 5,114 | 5,173 |
+| 有 MS2 的对 | 752 | 653 |
+| `supported` | 33 | 26 |
+| `supported_ambiguous` | 50 | 26 |
+| `weak` | 167 | 117 |
+| `rejected` | 502 | 484 |
+| `no_ms2` | 4,362 | 4,520 |
+| 唯一 supported light | 33 | 26 |
+| 多个 supported heavy 的 light | 22 | 12 |
+| 载入样本数 | 18 | 18 |
+| 载入 MS2 谱图数 | 6,133 | 5,345 |
+
+`no_ms2` 比例高，是因为这些 feature 在 Rust MS2 关联里没有 best-owner MS2 扫描；不是 mzML 读取失败（missing mzML = 0）。
+
+### Monoisotopic 清洗效果（15 ppm / 3 s 同位素邻居）
+
+isotope 命令同时输出 `monoisotopic-features.csv`（只保留每个同位素链的起点）。对 consensus 表和 monoisotopic 表分别重新统计同位素样邻居：
+
+| Polarity | Before features | Before isotope-like pairs | After features | After isotope-like pairs |
+|---|---:|---:|---:|---:|
+| neg | 135,314 | 33,271 | 93,810 | 1,348 |
+| pos | 150,458 | 33,466 | 107,123 | 1,650 |
+
+这说明在**特征表层面**同位素样邻居大幅减少；但分子式/搜库还没有用 monoisotopic 表重跑，不能把这一步直接当成最终公式/搜库改善。
+
+## 如何读镜像图
+
+- **上半部分**：C12 light 谱；
+- **下半部分**：C13 heavy 谱，已按 `n × 1.003355 / z_fragment` 向回平移；
+- 颜色深、线粗的峰：匹配上的峰；浅色细线：未匹配；
+- 标题里的 cosine 来自 Rust 对 top-100 峰的计算；
+- 图上的 `matched peaks x/y` 是基于展示的 top-70 峰的匹配数。
+
+## Supported 例子：负离子
+
+![Neg supported pair：light #22617 → heavy #4453，n₁₃C=6。shifted cosine 0.717，unshifted cosine 0.002，9/9 个样本对支持。](isotope-report/figs/supported_neg.png){#fig-supported-neg width=100%}
+
+[该图的峰表（CSV）](isotope-report/figdata/supported_neg.csv)
+
+## Supported 例子：正离子
+
+![Pos supported pair：light #8487 → heavy #10643，n₁₃C=10。shifted cosine 0.624，unshifted cosine 0.001，9/9 个样本对支持。](isotope-report/figs/supported_pos.png){#fig-supported-pos width=100%}
+
+[该图的峰表（CSV）](isotope-report/figdata/supported_pos.csv)
+
+## Ambiguous 例子：两个 n 都通过
+
+同一个 light feature #4024 有两个 heavy 候选，都通过 MS2 镜像阈值：
+
+![同一 light feature 的两个 heavy 候选：左 n₁₃C=13，shifted cosine 0.745；右 n₁₃C=15，shifted cosine 0.805。](isotope-report/figs/ambiguous_neg.png){#fig-ambiguous width=100%}
+
+峰表：[左图](isotope-report/figdata/ambiguous_neg_a.csv) · [右图](isotope-report/figdata/ambiguous_neg_b.csv)
+
+这说明 MS2 镜像不能单独选 `n_13C`：两个不同 label shift 的碎片匹配都很好。下一步需要同位素 envelope / 碳数一致性来判断。
+
+## Rejected 反例：不平移反而匹配
+
+![Rejected pair：左图按 n₁₃C=9 平移后 shifted cosine 0.038；右图不平移 unshifted cosine 0.772。谱图相似但没有标记位移，符合天然同位素/共流出假配对。](isotope-report/figs/rejected_natural_pos.png){#fig-rejected width=100%}
+
+峰表：[shifted](isotope-report/figdata/rejected_natural_pos_shifted.csv) · [unshifted](isotope-report/figdata/rejected_natural_pos_unshifted.csv)
+
+这个反例说明：只看“谱图像不像”不够；必须看**平移后**是否仍然匹配。天然同位素/共流出信号的谱图可以很像，但不会随 ¹³C 标记产生正确的碎片质量位移。
+
+## 结论与限制
+
+**可以做：**
+
+- consensus 表可以直接进入 Rust 同位素识别；
+- C12/C13 分组和 enrichment 可以生成 clean 候选；
+- MS2 镜像能给出 supported / ambiguous / weak / rejected / no_ms2 的可审计结果；
+- 对 supported 例子，shifted cosine 明显高于 unshifted cosine（例如 0.717 vs 0.002）。
+
+**还不能做：**
+
+- 不能把 supported 直接当成化合物身份；
+- 不能自动解决 ambiguous 的 `n_13C`；
+- 大量 clean feature 没有 MS2，不能仅靠 MS2 完成全量配对；
+- 没有标准品真值，当前只能叫候选/一致性，不是准确率。
+
+**下一步：**
+
+1. 同位素 envelope / 碳数一致性，解决 `supported_ambiguous`；
+2. 与独立方法的碳数/公式结果做分层对比；
+3. 在 featureXML 层面做 per-sample 同位素审计；
+4. 通过后再进入分子式和谱库搜索。
+
+## 复现命令
+
+```bash
+# 1. 同位素识别 + 候选配对
+engine/target/release/imat-engine isotope \
+  --consensus work/full-c18/consensus/consensus-neg-002/neg.tsv \
+  --out-dir work/full-c18/isotope-pairing/neg-002 \
+  --mz-tol-ppm 10 --rt-tol-seconds 3 \
+  --max-isotope-shift 3 --max-label-shift 20 \
+  --min-group-fraction 0.2 --min-enrichment 1.5
+
+# 2. MS2 镜像验证
+engine/target/release/imat-engine ms2-mirror \
+  --pairs work/full-c18/isotope-pairing/neg-002/light-heavy-pairs-clean.csv \
+  --consensus work/full-c18/consensus/consensus-neg-002/neg.tsv \
+  --assignments-dir work/full-c18/engine-batch-native-full-001/assignments \
+  --work-root work/full-c18 \
+  --out-dir work/full-c18/ms2-mirror-neg-004
+
+# 3. 生成本报告的镜像图
+python3 -I scripts/isotope_report_figures.py
+```

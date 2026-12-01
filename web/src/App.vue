@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, onUnmounted, reactive, ref } from 'vue'
 import { api } from './api'
+import { createRefreshGate } from './refreshGate'
 
 const health = ref(null)
 const jobs = ref([])
@@ -10,7 +11,12 @@ const logText = ref('')
 const artifacts = ref([])
 const error = ref('')
 const busy = ref(false)
+const gate = createRefreshGate()
 let timer = null
+let disposed = false
+// Incremented whenever the user changes the visible selection. A create
+// response only takes over the selection if the user has not already moved on.
+let selectionStamp = 0
 
 const form = reactive({
   kind: 'associate_batch',
@@ -59,71 +65,126 @@ function payload() {
   }
 }
 
+function errorText(e) {
+  return String(e?.message || e)
+}
+
+function clearDetail() {
+  selectedJob.value = null
+  logText.value = ''
+  artifacts.value = []
+}
+
 async function refresh() {
+  if (disposed) return
+  // Capture both the request generation and the selection before the first
+  // await. Every later commit re-checks both; stale A responses are dropped.
+  const token = gate.begin()
+  const id = selectedId.value
+
   try {
     const [h, list] = await Promise.all([api.health(), api.listJobs()])
+    if (!gate.isCurrent(token)) return
     health.value = h
     jobs.value = list.jobs || []
     error.value = ''
   } catch (e) {
+    if (!gate.isCurrent(token)) return
     health.value = null
-    error.value = String(e.message || e)
+    error.value = errorText(e)
   }
-  if (!selectedId.value) return
+
+  if (!gate.isCurrent(token)) return
+  if (!id) {
+    clearDetail()
+    return
+  }
+
+  let job
   try {
-    selectedJob.value = await api.getJob(selectedId.value)
-    try {
-      logText.value = await api.log(selectedId.value)
-    } catch {
-      logText.value = ''
-    }
-    try {
-      artifacts.value = (await api.artifacts(selectedId.value)).artifacts || []
-    } catch {
-      artifacts.value = []
-    }
+    job = await api.getJob(id)
   } catch (e) {
-    error.value = String(e.message || e)
+    if (!gate.isCurrent(token) || selectedId.value !== id) return
+    clearDetail()
+    error.value = errorText(e)
+    return
   }
+  if (!gate.isCurrent(token) || selectedId.value !== id) return
+  selectedJob.value = job
+
+  // Log and artifacts belong to the same captured job id. Missing files are
+  // expected while a job is queued, so failures only clear that panel.
+  const [logResult, artifactsResult] = await Promise.allSettled([
+    api.log(id),
+    api.artifacts(id),
+  ])
+  if (!gate.isCurrent(token) || selectedId.value !== id) return
+  logText.value = logResult.status === 'fulfilled' ? logResult.value : ''
+  artifacts.value =
+    artifactsResult.status === 'fulfilled' ? artifactsResult.value.artifacts || [] : []
 }
 
 async function createJob() {
   busy.value = true
   error.value = ''
+  const stamp = selectionStamp
   try {
     const job = await api.createJob(payload())
-    selectedId.value = job.id
-    selectedJob.value = job
+    if (disposed) return
+    // Do not steal the selection if the user picked another job while the
+    // create request was in flight.
+    if (selectionStamp === stamp) {
+      selectedId.value = job.id
+      selectionStamp += 1
+      selectedJob.value = job
+      logText.value = ''
+      artifacts.value = []
+    }
     await refresh()
   } catch (e) {
-    error.value = String(e.message || e)
+    if (!disposed) error.value = errorText(e)
   } finally {
-    busy.value = false
+    if (!disposed) busy.value = false
   }
 }
 
 async function selectJob(id) {
   selectedId.value = id
+  selectionStamp += 1
+  clearDetail()
   await refresh()
 }
 
 async function cancelJob() {
-  if (!selectedId.value) return
+  // Cancel the job the user is currently looking at, even if the selection
+  // changes while the request is in flight.
+  const id = selectedId.value
+  if (!id) return
   try {
-    await api.cancelJob(selectedId.value)
-    await refresh()
+    await api.cancelJob(id)
   } catch (e) {
-    error.value = String(e.message || e)
+    error.value = errorText(e)
   }
+  await refresh()
 }
 
 onMounted(async () => {
   await refresh()
-  timer = setInterval(refresh, 2000)
+  if (disposed) return
+  timer = setInterval(() => {
+    refresh().catch((e) => {
+      if (!disposed) error.value = errorText(e)
+    })
+  }, 2000)
 })
 
 onUnmounted(() => {
-  if (timer) clearInterval(timer)
+  disposed = true
+  gate.invalidate()
+  if (timer) {
+    clearInterval(timer)
+    timer = null
+  }
 })
 </script>
 

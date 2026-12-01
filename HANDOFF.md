@@ -1,77 +1,136 @@
-# 开发交接 · 2026-12-01
+# 开发交接 · 2026-12-01（接手状态）
 
-## 定位与版本
+## 当前状态
 
-项目：IsoMetAtlas。目标是**助攻同位素标记法代谢物建库**，以轻/重同位素（例如 ¹²C/¹³C）证据及逐样本 MS1–MS2 关联构建可审计的谱库工作流。
+上一轮独立审查的 10 项问题已修复并验证，报告见
+`docs/claude-fix-report-20261201.md`。
 
-源码仓库：<https://github.com/XiaoWang-SXAU-Lab/IsoMetAtlas>；默认分支 `main`；初始版本 `v0.1.0` 为源码开发预发布。组件当前版本均为 0.1.0。不要将该版本解读为已完成配对/建库或独立审查通过。
+本轮新增：
 
-## 接手顺序
+- Go backend 原生 OpenMS 模式：`--openms-root`，打包版无需 Docker；
+- `packaging/macos/build_openms_bundle.sh`：构建可重定位的 osx-arm64 OpenMS bundle；
+- Rust `imat-engine isotope`：从 OpenMS consensus 表识别同位素链、生成 C12/C13 轻重候选配对；
+- Rust `imat-engine ms2-mirror`：用 MS2 碎片镜像验证配对；
+- `imat-engine ms2-spectrum`：导出单张 MS2 扫描峰表（报告/调试用）；
+- C18 pre/post review 对照、同位素/Mirror 原型报告和 Quarto HTML 报告。
 
-1. 先检查本机 `git status`，保留自己的修改，不用 reset/clean 覆盖工作。
-2. 阅读 README、BUILDING、docs/data-contracts.md 与 docs/scientific-boundaries.md。
-3. 阅读 `docs/codex-review-prompt-20261201.md` 与根目录 `claude-fix-prompt-20261201.md`。
-4. 在 `codex/` 前缀的修复分支逐项验证并修复审查问题，增加有意义的小型回归测试。
-5. 在 `docs/claude-fix-report-20261201.md` 写逐项结果与证据。初始交接时没有该完成报告。
-6. 修复及复审后再推进同位素配对、证据浏览和建库导出；不要直接拿当前边界行为当科学结论。
+## 环境
 
-## 已实现与尚未实现
+- macOS 27 / arm64；Rust 1.99.1（Homebrew rustup，`/opt/homebrew/opt/rustup/bin` 已在 `~/.zshenv`）；
+- Go 1.26.2；Node 25.9.0；Python 3.14.4；Quarto 1.8.26；
+- Docker Desktop 4.40 可选，原生 OpenMS 模式不需要 Docker；
+- 原生 OpenMS bundle：`/Volumes/HubDisk/DockerDesktopData/openms-script-test`；
+- 数据：`/Volumes/HubDisk/IsoMetAtlas-Demo/C18 banjixing`，处理产物在 `work/full-c18`。
 
-| 层 | 当前状态 |
-|---|---|
-| OpenMS / Python | 预处理、参数试验、历史 C18 内测报告 |
-| Rust | 单样本与 manifest batch 的 scan-level association；CSV/Parquet |
-| Go | 任务 API、JSON store、外部进程、取消、日志和产物路径 |
-| Vue | 任务 dashboard；没有 feature/MS2 viewer |
-| 同位素建库 | 轻/重配对、同位素证据整合、整理与导出待实现 |
+## 已验证
 
-## 待修问题
+- `cargo test --locked`：29 tests pass；`cargo clippy --all-targets` clean；
+- `go test ./...`、`go vet ./...`、`go test -race ./...`：通过；
+- Python comparison tests：19 tests pass；`npm test`：3 pass；Vue build（macOS）通过；
+- C18 pre-review vs post-review engine：59/59 CSV + Parquet 字节一致；
+- 原生 OpenMS 59 样本：71.3 s；Rust association：7.3 s，结果与基线一致；
+- 原生 OpenMS QC_01（Docker 停止）：成功，mode=native；
+- isotope/Mirror：见下。
 
-独立审查结论为 FAIL；修复 prompt 含复现线索与验收要求：
+## Isotope / MS2 mirror 结果
 
-1. Rust 模板/manifest 路径逃逸及输出冲突。
-2. Go OpenMS 最终输出路径包含检查。
-3. 零 RT 容差产生 NaN，并给平局候选错误 owner。
-4. featureXML 把 subordinate feature 当独立 feature。
-5. reference harness 将 no_feature、ambiguous、shared_non_owner 算 assigned。
-6. reference scan-col/full-key/sample-prefix 规范化不一致。
-7. Vue 旧响应覆盖新选择，混合不同 job 的详情与日志。
-8. Rust ambiguous 扫描错误进入 assigned 总数。
-9. 空 assignment CSV 没有 header/schema。
-10. Go manager/store 的 job 返回值与嵌套数据共享可变状态。
+详细报告：
 
-这些是审查发现，接手者仍须逐项验证；没有修复证据不得标记 FIXED。
+- `docs/isotope-pairing-prototype-20261201.md`
+- `docs/isotope-ms2-mirror-report.html`（Quarto）
 
-## 已有验证证据（历史审查，不是新发布验收）
+C18 consensus（26 samples/polarity：9 C12、9 C13、7 QC、1 IS）：
 
-- 在 engine/ 执行 cargo test：7 个测试通过。
-- Python 两个 comparison 脚本 py_compile 通过。
-- Vue npm run build 通过。
-- 该审查会话 Go 不在 PATH，go test/go vet 未验证。仓库 build helper 描述了便携 Go 的发现方式。
-- 根目录 Cargo --manifest-path 的附加尝试因缺 dlltool.exe 失败；不能将其当 association 逻辑失败。
-- 极小独立 probes 证实 NaN 平局、nested feature、assigned 总数、空 CSV 及 reference 语义/key 问题。临时 probes 不发布，修复者应重建正式回归测试。
+| Metric | neg | pos |
+|---|---:|---:|
+| consensus features | 135,314 | 150,458 |
+| isotope-chain features | 41,504 | 43,335 |
+| monoisotopic chain starts | 93,810 | 107,123 |
+| isotope children removed | 41,504 | 43,335 |
+| clean pair rows | 5,114 | 5,173 |
+| MS2-supplied clean pairs | 752 | 653 |
+| MS2 `supported` | 33 | 26 |
+| MS2 `supported_ambiguous` | 50 | 26 |
+| MS2 `weak` | 167 | 117 |
+| MS2 `rejected` | 502 | 484 |
+| `no_ms2` | 4,362 | 4,520 |
 
-源 CI 的结果以 GitHub Actions 为准；不能用历史成功替代新提交检查。
+Monoisotopic filter effect on 15 ppm / 3 s isotope-like pairs:
 
-## 数据与环境
+| Polarity | Before features | Before pairs | After features | After pairs |
+|---|---:|---:|---:|---:|
+| neg | 135,314 | 33,271 | 93,810 | 1,348 |
+| pos | 150,458 | 33,466 | 107,123 | 1,650 |
 
-不分发 work/、59 样本数据、转换器、vendor DLL、本机 tools/、依赖缓存、EXE、review-probes/。仓库历史报告中的统计不是本次重新跑出的结果；配置中的绝对路径需自行调整。
+候选层明显减少；但**分子式/搜库还没有用 monoisotopic 表重跑**，所以不能把
+候选层的改善直接当成最终公式/搜库改善。
 
-不要求运行 Docker、59 样本数据集或真实 CD/tidymass 对照。不访问大型 work/ 产物。测试临时目录放仓库内，缺工具如实记 NOT VERIFIED，不伪造 PASS。
+## 关键命令
 
-## 版本管理
+```bash
+cd engine && cargo test --locked && cargo clippy --all-targets
+cd ../backend && go test ./... && go vet ./... && go test -race ./...
+python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+cd ../web && npm ci && npm test && npm run build
+```
 
-- VERSION、engine/Cargo.toml（及 Cargo.lock 对应包）、web/package.json/package-lock.json、Go health 中的应用版本应在后续发布时一致更新。
-- NEWS.md 记录用户可见变更；开发先记 Unreleased。
-- 发布使用 `vMAJOR.MINOR.PATCH` tag；开发快照标 prerelease，修复前不发布稳定版。
-- 源码发布不含安装包；后续打包必须另做许可与构建验证。
+原生 API：
 
-## 本次仓库发布准备验证
+```bash
+backend/bin/isometatlas-api \
+  --data-dir work/api-native \
+  --engine-bin engine/target/release/imat-engine \
+  --openms-root /Volumes/HubDisk/DockerDesktopData/openms-script-test \
+  --web-dir web/dist
+```
 
-发布准备时通过 backend/build.ps1 所描述的已有便携 Go 路径找到 Go 1.27.4：go test ./... 与 go vet ./... 均退出 0；此前审查“Go 不在 PATH”只描述当时的命令环境，不代表机器完全没有安装。
+Isotope / Mirror：
 
-本次 Python comparison 脚本 py_compile 和 Vue npm run build 亦退出 0。未运行 Docker 或完整实验数据。已通过的基础测试不覆盖全部未修审查问题。
+```bash
+engine/target/release/imat-engine isotope \
+  --consensus work/full-c18/consensus/consensus-neg-002/neg.tsv \
+  --out-dir work/full-c18/isotope-pairing/neg-003
 
-Rust 首次发布准备重编译仍因 dlltool 不在 PATH 失败；按 engine/build.ps1 的发现规则将已有 WinLibs mingw64/bin 加入当前进程 PATH 后，在 engine/ 执行 cargo test --locked 退出 0，7 个测试通过。图标接入后 Vue 再次 npm run build 退出 0。图标 PNG 的透明通道已检查，仓库与应用拷贝字节一致。
+engine/target/release/imat-engine ms2-mirror \
+  --pairs work/full-c18/isotope-pairing/neg-003/light-heavy-pairs-clean.csv \
+  --consensus work/full-c18/consensus/consensus-neg-002/neg.tsv \
+  --assignments-dir work/full-c18/engine-batch-native-full-001/assignments \
+  --work-root work/full-c18 \
+  --out-dir work/full-c18/ms2-mirror-neg-004
+```
 
-图标通过内置 ImageGen 生成，含 ¹²C/¹³C 轻重成对符号、对应谱峰与谱库意象；提示词与用途说明位于 assets/branding/。UI branding 是本次唯一应用展示改动，审查中的分析逻辑问题未在此交接任务修复。
+Quarto：
+
+```bash
+python3 -I scripts/isotope_report_figures.py
+quarto render docs/isotope-ms2-mirror-report.qmd --to html
+```
+
+## 产物位置
+
+```text
+work/full-c18/isotope-pairing/neg-003/   monoisotopic-features.csv + pairs
+work/full-c18/isotope-pairing/pos-003/
+work/full-c18/ms2-mirror-neg-004/
+work/full-c18/ms2-mirror-pos-004/
+```
+
+## 未完成 / 风险
+
+- 还没有把 monoisotopic 表接入分子式/搜库，也没有跑 MS-FINDER 对照；
+- `supported_ambiguous` 需要 isotope envelope / 碳数一致性来解决；
+- 大量 clean feature 没有 MS2，不能仅靠 Mirror 完成全量配对；
+- 没有标准品/人工真值，当前结果只能叫候选/一致性；
+- 原生 OpenMS 在 macOS arm64 已验证；Windows GNU 未重验；
+- vendor RAW 转换在 Apple Silicon 的 Docker 模拟下会崩，需要 Windows/Intel 或原生转换器；
+- `.app`/dmg 壳、签名/公证还没做；
+- Docker 虚拟磁盘尚未迁到外挂硬盘。
+
+## 建议接手顺序
+
+1. 先读 `docs/isotope-pairing-prototype-20261201.md` 和 Quarto 报告；
+2. 复现上面的 isotope / mirror 命令；
+3. 用 `monoisotopic-features.csv` 重跑分子式/搜库（建议 MS-FINDER），做清洗前后对照；
+4. 做 isotope envelope / 碳数一致性，消除 ambiguous；
+5. 用标准品/人工 MS2 审阅建立真值，再评估 accuracy；
+6. 最后做 `.app`/dmg 包装、签名和公证。

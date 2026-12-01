@@ -13,7 +13,8 @@ mzML (MS2 scans + precursor.selectedIon)
   → batch-summary.json / batch-summary-samples.csv
 ```
 
-No MGF. No cross-sample matching. No compound identity/FDR claims.
+The engine works per sample at scan level, from mzML precursor metadata and
+OpenMS featureXML.
 
 ## Build (Windows)
 
@@ -96,6 +97,47 @@ Batch options:
 A failed sample is recorded in `batch-summary.json` and does not stop the rest
 of the batch. Output directories are never overwritten.
 
+### Isotope recognition / light-heavy pairing
+
+Input is an OpenMS `TextExporter` consensus TSV. The command annotates
+isotope-like chains and proposes C12/C13 light/heavy candidates; it does not
+modify the source table.
+
+```bash
+imat-engine isotope \
+  --consensus work/full-c18/consensus/consensus-neg-002/neg.tsv \
+  --out-dir work/full-c18/isotope-pairing/neg-002 \
+  --mz-tol-ppm 10 --rt-tol-seconds 3 \
+  --max-isotope-shift 3 --max-label-shift 20 \
+  --min-group-fraction 0.2 --min-enrichment 1.5
+```
+
+Outputs: `isotopes.csv`, `light-heavy-pairs.csv`,
+`light-heavy-pairs-clean.csv`, `isotope-summary.json`. Pair rows carry mass/RT
+errors, C12/C13 presence and enrichment, flags (`natural_isotope_like`,
+`incomplete_labeling`, `low_group_enrichment`) and `evidence_class=clean` for
+the conservative subset. See `docs/isotope-pairing-prototype-20261201.md`.
+
+### MS2 mirror validation
+
+The pair table can be checked against fragment spectra from the Rust assignment
+tables and mzML:
+
+```bash
+imat-engine ms2-mirror \
+  --pairs work/full-c18/isotope-pairing/neg-002/light-heavy-pairs-clean.csv \
+  --consensus work/full-c18/consensus/consensus-neg-002/neg.tsv \
+  --assignments-dir work/full-c18/engine-batch-native-full-001/assignments \
+  --work-root work/full-c18 \
+  --out-dir work/full-c18/ms2-mirror-neg
+```
+
+It maps consensus per-sample features to best-owner MS2 scans, compares
+fragment peaks after `n × 1.003355 / z_fragment` shifts (charges 1–3), and
+reports `supported`, `supported_ambiguous`, `weak`, `rejected` and `no_ms2`.
+Outputs include `light-heavy-pairs-with-ms2.csv`, separate supported/ambiguous
+tables and `ms2-mirror-summary.json`.
+
 ## Output
 
 One row per MS2 × candidate feature, plus one row for each MS2 with no
@@ -123,7 +165,7 @@ charge_match, mz_tol_ppm, rt_tol_seconds, engine_version
 A feature may own multiple MS2 scans from its elution profile. An MS2 scan has
 at most one best-owner feature. This is the intended DDA semantics.
 
-## First real-sample check
+## Real-sample check
 
 `neg:QC_01` (26,130 features, 7,772 MS2 scans):
 
@@ -140,16 +182,13 @@ no_feature: 4,675
 no_precursor: 0
 ```
 
-The 4,675 `no_feature` scans are an explicit feature-gap/parameter question,
-not silently dropped spectra. Compare with CD/tidymass at the MS2-scan level
-next.
+The 4,675 `no_feature` scans are recorded explicitly as feature-gap and
+parameter evidence.
 
-## Not yet done
+## Next steps
 
-- CD/tidymass reference export: harness is in
-  `scripts/compare_ms2_reference.py`; no per-scan reference table was available;
-- isotope/adduct/charge-adduct scoring beyond the simple charge check;
-- cross-sample feature linking is intentionally left to OpenMS consensus;
+- Isotope/adduct/charge-adduct scoring beyond the simple charge check.
+- Cross-sample feature linking through OpenMS consensus.
 - Go/dashboard integration.
 
 ## Build notes

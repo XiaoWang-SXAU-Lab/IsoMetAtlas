@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -55,34 +56,79 @@ def load_run(run_dir: Path) -> tuple[dict[str, dict[str, Any]], dict[str, dict[s
 
     for path in assignment_files:
         with path.open("r", newline="", encoding="utf-8-sig") as fh:
-            for row in csv.DictReader(fh):
-                ms2_id = row["ms2_id"]
-                quality = row.get("assignment_quality", "")
-                best_owner = (row.get("best_owner", "").lower() == "true")
-                rec = records.get(ms2_id)
+            reader = csv.DictReader(fh)
+            fields = list(reader.fieldnames or [])
+            for required in ("ms2_id", "sample_id", "best_owner", "assignment_quality"):
+                if required not in fields:
+                    raise SystemExit(f"{path}: missing required column {required!r}")
+            for row_number, row in enumerate(reader, start=2):
+                raw_id = (row.get("ms2_id") or "").strip()
+                if not raw_id:
+                    raise SystemExit(f"{path}:{row_number}: empty ms2_id")
+                if "|scan=" not in raw_id:
+                    raise SystemExit(
+                        f"{path}:{row_number}: ms2_id {raw_id!r} is not "
+                        "<sample>|scan=<int>"
+                    )
+                key_sample, scan_text = raw_id.split("|scan=", 1)
+                if not key_sample or not scan_text.strip().isdigit():
+                    raise SystemExit(
+                        f"{path}:{row_number}: invalid ms2_id {raw_id!r}"
+                    )
+                sample_id = (row.get("sample_id") or "").strip()
+                if not sample_id:
+                    raise SystemExit(f"{path}:{row_number}: empty sample_id")
+                if sample_id != key_sample.strip():
+                    raise SystemExit(
+                        f"{path}:{row_number}: ms2_id sample {key_sample!r} "
+                        f"does not match sample_id {sample_id!r}"
+                    )
+                # Normalize leading zeros so both runs use the same key.
+                ms2_id = f"{sample_id}|scan={int(scan_text)}"
+                quality = (row.get("assignment_quality") or "").strip()
+                best_owner = (row.get("best_owner") or "").strip().lower() in {
+                    "1",
+                    "true",
+                    "yes",
+                    "y",
+                }
                 rank = QUALITY_ORDER.get(quality, 99)
-                if rec is None or (best_owner and not rec["assigned"]) or (
-                    not rec["assigned"] and rank < rec["quality_rank"]
-                ):
+                rec = records.get(ms2_id)
+                if rec is None:
                     records[ms2_id] = {
                         "ms2_id": ms2_id,
-                        "sample_id": row.get("sample_id", ""),
+                        "sample_id": sample_id,
                         "quality": quality,
                         "quality_rank": rank,
                         "assigned": best_owner,
-                        "feature_id": row.get("feature_id") or None,
+                        "feature_id": (row.get("feature_id") or "").strip() or None,
                         "feature_mz": _float(row.get("feature_mz")),
                         "feature_rt_seconds": _float(row.get("feature_rt_seconds")),
                         "precursor_mz": _float(row.get("precursor_mz")),
                         "ms2_rt_seconds": _float(row.get("ms2_rt_seconds")),
                     }
-                elif rec is not None and not rec["assigned"] and best_owner:
+                elif best_owner:
+                    if rec["assigned"]:
+                        raise SystemExit(
+                            f"{path}:{row_number}: multiple best_owner rows for "
+                            f"{ms2_id}"
+                        )
                     rec.update(
                         {
                             "quality": quality,
                             "quality_rank": rank,
                             "assigned": True,
-                            "feature_id": row.get("feature_id") or None,
+                            "feature_id": (row.get("feature_id") or "").strip() or None,
+                            "feature_mz": _float(row.get("feature_mz")),
+                            "feature_rt_seconds": _float(row.get("feature_rt_seconds")),
+                        }
+                    )
+                elif not rec["assigned"] and rank < rec["quality_rank"]:
+                    rec.update(
+                        {
+                            "quality": quality,
+                            "quality_rank": rank,
+                            "feature_id": (row.get("feature_id") or "").strip() or None,
                             "feature_mz": _float(row.get("feature_mz")),
                             "feature_rt_seconds": _float(row.get("feature_rt_seconds")),
                         }
@@ -91,12 +137,16 @@ def load_run(run_dir: Path) -> tuple[dict[str, dict[str, Any]], dict[str, dict[s
 
 
 def _float(value: str | None) -> float | None:
-    if value is None or value == "":
+    if value is None:
+        return None
+    value = value.strip()
+    if value == "":
         return None
     try:
-        return float(value)
+        parsed = float(value)
     except ValueError:
         return None
+    return parsed if math.isfinite(parsed) else None
 
 
 def geometry_match(a: dict[str, Any], b: dict[str, Any], mz_ppm: float, rt_seconds: float) -> bool | None:

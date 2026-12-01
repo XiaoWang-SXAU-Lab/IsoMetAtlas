@@ -28,10 +28,9 @@ python -X utf8 scripts/convert_vendor_raw.py \
   --manifest work/full-c18/dataset-manifest.json --workers 4 --centroid-mode cwt
 ```
 
-The converter is a separate ProteoWizard `msconvert` container used only for
-internal testing. Vendor DLLs are not part of the application and are not
-redistributed. DIA modes (notably Waters MSE/HDMSE/SONAR) are not solvable by
-msconvert alone.
+The converter is a separate ProteoWizard `msconvert` container. Vendor DLLs
+stay outside the application. DIA modes such as Waters MSE/HDMSE/SONAR use
+vendor processing or DIA-specific tools.
 
 ## M1 pilot
 
@@ -44,8 +43,7 @@ python -X utf8 scripts/openms_preprocess.py --config configs/demo-bio.json
 
 # readable report
 python -X utf8 scripts/openms_report.py \
-  --run-dir work/openms-demo-002 \
-  --legacy-peak-table "D:/SynologyDrive/SynologyDrive/IsoMetAtlas_handoff_20261119_1852/05-IsoMetAtlas/01_Demo/NEG/Result/Peak_table.csv"
+  --run-dir work/openms-demo-002
 ```
 
 Outputs per run:
@@ -68,11 +66,12 @@ logs/
 
 Rules:
 
-- a run directory is never overwritten; use a new `run_id` / `output_dir`;
-- blank samples are detected but are not alignment anchors / biological
-  consensus members;
-- implausible transformations are reported; do not accept a tool exit code 0 as
-  proof of alignment quality.
+- each run uses a new `run_id` / `output_dir`; completed run directories stay
+  immutable;
+- blank samples form a separate blank-filter layer outside alignment anchors
+  and biological consensus;
+- transformation metrics and warnings are reported for each run; use them to
+  assess alignment quality.
 
 ## Full-dataset baseline, tuning and consensus
 
@@ -132,9 +131,8 @@ summaries/<polarity>/<sample>.summary.json
 
 ## MS2-scan-level comparison
 
-Feature IDs are not stable between OpenMS feature tables or between tools.
-Compare runs at the MS2-scan level and, when both sides provide feature m/z and
-RT, compare the assigned feature geometry rather than IDs.
+Feature IDs are tool-local. Compare runs at the MS2-scan level and, when both
+sides provide feature m/z and RT, compare assigned feature geometry.
 
 ```bash
 # baseline vs tuned (both OpenMS feature tables)
@@ -144,11 +142,11 @@ python -X utf8 scripts/compare_assignment_runs.py \
   --label-a baseline --label-b tuned-neg \
   --out work/full-c18/compare-baseline-tuned-neg
 
-# external CD/tidymass export; see --help for column mapping
+# external per-scan reference export; see --help for column mapping
 python -X utf8 scripts/compare_ms2_reference.py \
   --ours-run work/full-c18/engine-batch-baseline-001 \
-  --reference work/full-c18/cd-export.csv \
-  --out work/full-c18/cd-compare \
+  --reference work/full-c18/reference-export.csv \
+  --out work/full-c18/reference-compare \
   --ref-sample-col "Sample Name" --ref-ms2-col "MS2 Scan" \
   --ref-feature-col "Feature ID" --sample-prefix neg:
 ```
@@ -156,5 +154,11 @@ python -X utf8 scripts/compare_ms2_reference.py \
 `compare_ms2_reference.py` expects one row per MS2-to-feature candidate. The
 reference should carry `sample_id`, `ms2_id` (or a scan column), and
 `feature_id`; optional `feature_mz`/`feature_rt_seconds` enable geometry
-agreement. It reports `ref_multi_feature_ms2` explicitly, so a CD/tidymass
-one-to-many export is visible rather than silently collapsed.
+agreement. Only `unique`/`shared_best_owner` quality (or one `is_best` row, or a
+single candidate when neither column exists) counts as `ref_assigned`;
+`ambiguous`, `shared_non_owner`, `no_feature` and multiple unresolved
+candidates do not. It reports `ref_multi_feature_ms2` by distinct feature ID,
+so a multi-candidate reference export stays visible. Scan keys are normalized
+to `<sample>|scan=<int>`; use
+`--ref-scan-col` for tables without `ms2_id` and `--sample-prefix` for names
+without `neg:`/`pos:`.
