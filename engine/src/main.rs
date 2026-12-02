@@ -3,11 +3,14 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
 
-use imat_engine::associate::{associate, AssociateOptions};
-use imat_engine::batch::{run_batch, BatchOptions, DatasetManifest};
+use imat_engine::associate::{AssociateOptions, associate, validate_tolerances};
+use imat_engine::batch::{BatchOptions, DatasetManifest, run_batch};
 use imat_engine::export::{write_rows_csv, write_rows_json, write_summary_json};
 use imat_engine::features::read_featurexml;
-use imat_engine::mzml::read_ms2;
+use imat_engine::isotope::{self, IsotopeOptions, PairOptions};
+use imat_engine::ms2_mirror::{self, MirrorOptions};
+use imat_engine::mzml::{read_ms2, read_ms2_spectrum};
+use imat_engine::network::{self, NetworkOptions};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -26,6 +29,14 @@ enum Command {
     Associate(AssociateArgs),
     /// Associate all samples in a dataset manifest (per-sample, parallel).
     AssociateBatch(AssociateBatchArgs),
+    /// Recognize isotope chains and propose light/heavy pairs from a consensus table.
+    Isotope(IsotopeArgs),
+    /// Validate light/heavy pair candidates with MS2 mirror spectra.
+    Ms2Mirror(Ms2MirrorArgs),
+    /// Print one MS2 scan as tab-separated m/z and intensity values.
+    Ms2Spectrum(Ms2SpectrumArgs),
+    /// Build a co-elution feature network (isotopes, adducts, ISF, recurrent ions).
+    FeatureNetwork(FeatureNetworkArgs),
 }
 
 #[derive(Debug, Args)]
@@ -71,10 +82,7 @@ struct AssociateBatchArgs {
     #[arg(long)]
     out_dir: PathBuf,
     /// Path template relative to --features-root.
-    #[arg(
-        long,
-        default_value = "{polarity}/features/{normalized_id}.featureXML"
-    )]
+    #[arg(long, default_value = "{polarity}/features/{normalized_id}.featureXML")]
     features_template: String,
     /// Precursor m/z tolerance in ppm.
     #[arg(long, default_value_t = 10.0)]
@@ -105,6 +113,267 @@ struct AssociateBatchArgs {
     no_parquet: bool,
 }
 
+#[derive(Debug, Args)]
+struct IsotopeArgs {
+    /// OpenMS TextExporter consensus table (TSV).
+    #[arg(long)]
+    consensus: PathBuf,
+    /// Output directory; must be new or empty.
+    #[arg(long)]
+    out_dir: PathBuf,
+    /// Isotope m/z tolerance in ppm.
+    #[arg(long, default_value_t = 10.0)]
+    mz_tol_ppm: f64,
+    /// Isotope/partner RT tolerance in seconds.
+    #[arg(long, default_value_t = 3.0)]
+    rt_tol_seconds: f64,
+    /// Maximum natural-isotope spacing to consider (M+1..M+n).
+    #[arg(long, default_value_t = 3)]
+    max_isotope_shift: usize,
+    /// Maximum 13C label shift to consider for light/heavy pairs.
+    #[arg(long, default_value_t = 20)]
+    max_label_shift: usize,
+    /// Minimum fraction of C12 or C13 group samples required for a pair candidate.
+    #[arg(long, default_value_t = 0.2)]
+    min_group_fraction: f64,
+    /// Minimum C12/C13 median enrichment for a clean pair.
+    #[arg(long, default_value_t = 1.5)]
+    min_enrichment: f64,
+    /// Maximum fraction of the opposite group allowed in a clean pair.
+    #[arg(long, default_value_t = 0.5)]
+    max_other_group_fraction: f64,
+    /// Maximum pair candidates emitted per light feature.
+    #[arg(long, default_value_t = 10)]
+    max_candidates_per_light: usize,
+}
+
+fn run_isotope(args: IsotopeArgs) -> Result<()> {
+    validate_tolerances(args.mz_tol_ppm, args.rt_tol_seconds)?;
+    if args.max_isotope_shift == 0 || args.max_label_shift == 0 {
+        anyhow::bail!("isotope/label shifts must be >= 1");
+    }
+    if args.max_candidates_per_light == 0 {
+        anyhow::bail!("max candidates per light feature must be >= 1");
+    }
+    if !(0.0..=1.0).contains(&args.min_group_fraction)
+        || !(0.0..=1.0).contains(&args.max_other_group_fraction)
+    {
+        anyhow::bail!("min_group_fraction and max_other_group_fraction must be between 0 and 1");
+    }
+    if !args.min_enrichment.is_finite() || args.min_enrichment <= 0.0 {
+        anyhow::bail!("min_enrichment must be a finite value > 0");
+    }
+    let isotope_opts = IsotopeOptions {
+        mz_tol_ppm: args.mz_tol_ppm,
+        rt_tol_seconds: args.rt_tol_seconds,
+        max_shift: args.max_isotope_shift,
+    };
+    let pair_opts = PairOptions {
+        mz_tol_ppm: args.mz_tol_ppm,
+        rt_tol_seconds: args.rt_tol_seconds,
+        max_label_shift: args.max_label_shift,
+        min_group_fraction: args.min_group_fraction,
+        min_enrichment: args.min_enrichment,
+        max_other_group_fraction: args.max_other_group_fraction,
+        max_candidates_per_light: args.max_candidates_per_light,
+    };
+    let summary = isotope::run(&args.consensus, &args.out_dir, &isotope_opts, &pair_opts)?;
+    println!("{}", serde_json::to_string_pretty(&summary)?);
+    eprintln!("Wrote {}", args.out_dir.display());
+    Ok(())
+}
+
+#[derive(Debug, Args)]
+struct Ms2MirrorArgs {
+    /// Pair CSV produced by `imat-engine isotope`.
+    #[arg(long)]
+    pairs: PathBuf,
+    /// Consensus TSV used to create the pair table.
+    #[arg(long)]
+    consensus: PathBuf,
+    /// Directory containing `<polarity>/<sample>.assignments.csv`.
+    #[arg(long)]
+    assignments_dir: PathBuf,
+    /// Local work root used to resolve `/work/mzml/...` paths.
+    #[arg(long)]
+    work_root: PathBuf,
+    /// Output directory; must be new or empty.
+    #[arg(long)]
+    out_dir: PathBuf,
+    /// Feature/assignment m/z tolerance in ppm.
+    #[arg(long, default_value_t = 10.0)]
+    mz_tol_ppm: f64,
+    /// Feature/assignment RT tolerance in seconds.
+    #[arg(long, default_value_t = 3.0)]
+    rt_tol_seconds: f64,
+    /// Fragment m/z tolerance for mirror matching.
+    #[arg(long, default_value_t = 20.0)]
+    peak_tol_ppm: f64,
+    /// Minimum shifted-fragment cosine for a supported pair.
+    #[arg(long, default_value_t = 0.5)]
+    min_cosine: f64,
+    /// Minimum matched fragment fraction for a supported pair.
+    #[arg(long, default_value_t = 0.1)]
+    min_matched_fraction: f64,
+    /// Maximum MS2 scans compared per feature/sample.
+    #[arg(long, default_value_t = 2)]
+    max_scans_per_feature: usize,
+    /// Maximum C12 samples compared per pair.
+    #[arg(long, default_value_t = 3)]
+    max_light_samples: usize,
+    /// Maximum C13 samples compared per pair.
+    #[arg(long, default_value_t = 3)]
+    max_heavy_samples: usize,
+    /// Top fragment peaks retained per MS2 spectrum.
+    #[arg(long, default_value_t = 100)]
+    top_peaks: usize,
+}
+
+fn run_ms2_mirror(args: Ms2MirrorArgs) -> Result<()> {
+    for (name, value) in [
+        ("mz_tol_ppm", args.mz_tol_ppm),
+        ("peak_tol_ppm", args.peak_tol_ppm),
+    ] {
+        if !value.is_finite() || value <= 0.0 {
+            anyhow::bail!("{name} must be a finite value > 0");
+        }
+    }
+    if !args.rt_tol_seconds.is_finite() || args.rt_tol_seconds < 0.0 {
+        anyhow::bail!("rt_tol_seconds must be a finite non-negative value");
+    }
+    for (name, value) in [
+        ("min_cosine", args.min_cosine),
+        ("min_matched_fraction", args.min_matched_fraction),
+    ] {
+        if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+            anyhow::bail!("{name} must be between 0 and 1");
+        }
+    }
+    if args.max_scans_per_feature == 0
+        || args.max_light_samples == 0
+        || args.max_heavy_samples == 0
+        || args.top_peaks < 3
+    {
+        anyhow::bail!("scan/sample limits must be >= 1 and top_peaks >= 3");
+    }
+    let opts = MirrorOptions {
+        mz_tol_ppm: args.mz_tol_ppm,
+        rt_tol_seconds: args.rt_tol_seconds,
+        peak_tol_ppm: args.peak_tol_ppm,
+        min_cosine: args.min_cosine,
+        min_matched_fraction: args.min_matched_fraction,
+        max_scans_per_feature: args.max_scans_per_feature,
+        max_light_samples: args.max_light_samples,
+        max_heavy_samples: args.max_heavy_samples,
+        top_peaks: args.top_peaks,
+    };
+    let summary = ms2_mirror::run(
+        &args.pairs,
+        &args.consensus,
+        &args.assignments_dir,
+        &args.work_root,
+        &args.out_dir,
+        &opts,
+    )?;
+    println!("{}", serde_json::to_string_pretty(&summary)?);
+    eprintln!("Wrote {}", args.out_dir.display());
+    Ok(())
+}
+
+#[derive(Debug, Args)]
+struct Ms2SpectrumArgs {
+    /// mzML file containing the scan.
+    #[arg(long)]
+    mzml: PathBuf,
+    /// mzML spectrum index (same index used in assignment tables).
+    #[arg(long)]
+    scan: usize,
+    /// Maximum number of peaks retained by intensity.
+    #[arg(long, default_value_t = 120)]
+    top: usize,
+}
+
+fn run_ms2_spectrum(args: Ms2SpectrumArgs) -> Result<()> {
+    if args.top == 0 {
+        anyhow::bail!("--top must be >= 1");
+    }
+    let peaks = read_ms2_spectrum(&args.mzml, args.scan, args.top)?;
+    if peaks.is_empty() {
+        anyhow::bail!(
+            "no MS2 peaks found for scan {} in {}",
+            args.scan,
+            args.mzml.display()
+        );
+    }
+    for (mz, intensity) in peaks {
+        println!("{mz}\t{intensity}");
+    }
+    Ok(())
+}
+
+#[derive(Debug, Args)]
+struct FeatureNetworkArgs {
+    /// OpenMS TextExporter consensus table (TSV).
+    #[arg(long)]
+    consensus: PathBuf,
+    /// Adduct offset table.
+    #[arg(long, default_value = "configs/relations/adducts-negative.csv")]
+    adducts: PathBuf,
+    /// Neutral-loss table for in-source fragments.
+    #[arg(long, default_value = "configs/relations/neutral-losses.csv")]
+    losses: PathBuf,
+    /// Output directory; must be new or empty.
+    #[arg(long)]
+    out_dir: PathBuf,
+    /// m/z tolerance for isotope/adduct/ISF matches, in ppm.
+    #[arg(long, default_value_t = 5.0)]
+    mz_tol_ppm: f64,
+    /// Co-elution RT tolerance in seconds.
+    #[arg(long, default_value_t = 3.0)]
+    rt_tol_seconds: f64,
+    /// Maximum natural-isotope spacing (M+1..M+n).
+    #[arg(long, default_value_t = 3)]
+    isotope_max_shift: usize,
+    /// Minimum samples positive for both features before correlation is used.
+    #[arg(long, default_value_t = 3)]
+    min_shared_samples: usize,
+    /// Minimum log-intensity Pearson correlation for a candidate edge.
+    #[arg(long, default_value_t = 0.75)]
+    min_correlation: f64,
+    /// Minimum log-intensity Pearson correlation for a strong (merging) edge.
+    #[arg(long, default_value_t = 0.90)]
+    strong_correlation: f64,
+    /// m/z tolerance for grouping recurrent ions, in ppm.
+    #[arg(long, default_value_t = 5.0)]
+    recurrent_mz_tol_ppm: f64,
+    /// Minimum apex RT span for a recurrent-ion cluster, in seconds.
+    #[arg(long, default_value_t = 6.0)]
+    recurrent_rt_gap_seconds: f64,
+}
+
+fn run_feature_network(args: FeatureNetworkArgs) -> Result<()> {
+    let opts = NetworkOptions {
+        mz_tol_ppm: args.mz_tol_ppm,
+        rt_tol_seconds: args.rt_tol_seconds,
+        isotope_max_shift: args.isotope_max_shift,
+        min_shared_samples: args.min_shared_samples,
+        min_correlation: args.min_correlation,
+        strong_correlation: args.strong_correlation,
+        recurrent_mz_tol_ppm: args.recurrent_mz_tol_ppm,
+        recurrent_rt_gap_seconds: args.recurrent_rt_gap_seconds,
+    };
+    let summary = network::run(
+        &args.consensus,
+        &args.adducts,
+        &args.losses,
+        &args.out_dir,
+        &opts,
+    )?;
+    println!("{}", serde_json::to_string_pretty(&summary)?);
+    eprintln!("Wrote {}", args.out_dir.display());
+    Ok(())
+}
+
 fn run_associate(args: AssociateArgs) -> Result<()> {
     let sample_id = args.sample_id.unwrap_or_else(|| {
         args.mzml
@@ -114,10 +383,12 @@ fn run_associate(args: AssociateArgs) -> Result<()> {
             .to_string()
     });
 
+    validate_tolerances(args.mz_tol_ppm, args.rt_tol_seconds)?;
+
     let features = read_featurexml(&args.features)
         .with_context(|| format!("reading features {}", args.features.display()))?;
-    let mzml = read_ms2(&args.mzml)
-        .with_context(|| format!("reading mzML {}", args.mzml.display()))?;
+    let mzml =
+        read_ms2(&args.mzml).with_context(|| format!("reading mzML {}", args.mzml.display()))?;
 
     let opts = AssociateOptions {
         sample_id: sample_id.clone(),
@@ -133,7 +404,7 @@ fn run_associate(args: AssociateArgs) -> Result<()> {
         mzml.ms2_with_selected_ion,
         mzml.ms2_with_any_precursor,
         &opts,
-    );
+    )?;
 
     let is_json = args
         .out
@@ -164,6 +435,7 @@ fn run_associate_batch(args: AssociateBatchArgs) -> Result<()> {
             args.polarity
         );
     }
+    validate_tolerances(args.mz_tol_ppm, args.rt_tol_seconds)?;
     let workers = if args.workers == 0 {
         std::thread::available_parallelism()
             .map(|n| n.get())
@@ -192,7 +464,10 @@ fn run_associate_batch(args: AssociateBatchArgs) -> Result<()> {
     };
     let summary = run_batch(&args.manifest, &manifest, &opts)?;
     println!("{}", serde_json::to_string_pretty(&summary)?);
-    eprintln!("Wrote {}", opts.out_dir.join("batch-summary.json").display());
+    eprintln!(
+        "Wrote {}",
+        opts.out_dir.join("batch-summary.json").display()
+    );
     Ok(())
 }
 
@@ -201,5 +476,9 @@ fn main() -> Result<()> {
     match cli.command {
         Command::Associate(args) => run_associate(args),
         Command::AssociateBatch(args) => run_associate_batch(args),
+        Command::Isotope(args) => run_isotope(args),
+        Command::Ms2Mirror(args) => run_ms2_mirror(args),
+        Command::Ms2Spectrum(args) => run_ms2_spectrum(args),
+        Command::FeatureNetwork(args) => run_feature_network(args),
     }
 }

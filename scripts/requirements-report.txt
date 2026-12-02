@@ -1,0 +1,2 @@
+# Optional dependency for scripts/isotope_report_figures.py
+matplotlib>=3.8

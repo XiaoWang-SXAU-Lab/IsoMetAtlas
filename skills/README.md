@@ -33,5 +33,5 @@ C:/Users/<you>/.claude/skills/isometatlas-parameter-tuning/
 
 or the project-level `.claude/skills/` directory.
 
-The skill is a guide, not a replacement for the deterministic Python harness.
-The LLM must not invent scores or decide pass/fail.
+The skill guides parameter selection; the deterministic Python harness computes
+and records scores and pass/fail results.

@@ -28,10 +28,9 @@ python -X utf8 scripts/convert_vendor_raw.py \
   --manifest work/full-c18/dataset-manifest.json --workers 4 --centroid-mode cwt
 ```
 
-The converter is a separate ProteoWizard `msconvert` container used only for
-internal testing. Vendor DLLs are not part of the application and are not
-redistributed. DIA modes (notably Waters MSE/HDMSE/SONAR) are not solvable by
-msconvert alone.
+The converter is a separate ProteoWizard `msconvert` container. Vendor DLLs
+stay outside the application. DIA modes such as Waters MSE/HDMSE/SONAR use
+vendor processing or DIA-specific tools.
 
 ## M1 pilot
 
@@ -44,8 +43,7 @@ python -X utf8 scripts/openms_preprocess.py --config configs/demo-bio.json
 
 # readable report
 python -X utf8 scripts/openms_report.py \
-  --run-dir work/openms-demo-002 \
-  --legacy-peak-table "D:/SynologyDrive/SynologyDrive/IsoMetAtlas_handoff_20261119_1852/05-IsoMetAtlas/01_Demo/NEG/Result/Peak_table.csv"
+  --run-dir work/openms-demo-002
 ```
 
 Outputs per run:
@@ -68,11 +66,12 @@ logs/
 
 Rules:
 
-- a run directory is never overwritten; use a new `run_id` / `output_dir`;
-- blank samples are detected but are not alignment anchors / biological
-  consensus members;
-- implausible transformations are reported; do not accept a tool exit code 0 as
-  proof of alignment quality.
+- each run uses a new `run_id` / `output_dir`; completed run directories stay
+  immutable;
+- blank samples form a separate blank-filter layer outside alignment anchors
+  and biological consensus;
+- transformation metrics and warnings are reported for each run; use them to
+  assess alignment quality.
 
 ## Full-dataset baseline, tuning and consensus
 
@@ -96,22 +95,27 @@ python -X utf8 scripts/openms_consensus.py \
 
 The Rust binary reads mzML MS2 precursor metadata directly; no MGF is used.
 Each sample is associated independently, before any cross-sample filtering.
+Build it with `engine/build.ps1` (Windows) or `engine/build.sh` (macOS/Linux)
+and use the external build root, not a synced `engine/target/`.
 
 ```bash
+ENGINE="${ISOMETATLAS_BUILD_ROOT:?set it as in BUILDING.md}/bin/imat-engine"
+# Windows: ENGINE="$ISOMETATLAS_BUILD_ROOT/bin/imat-engine.exe"
+
 # one sample
-engine/target/release/imat-engine.exe associate \
+"$ENGINE" associate \
   --mzml work/full-c18/mzml/neg/QC_01.mzML \
   --features work/full-c18/baseline/baseline-both-002/neg/features/QC_01.featureXML \
   --out work/full-c18/engine-test/QC_01.assignments.csv
 
 # all samples in the dataset manifest, CSV + Parquet, bounded worker pool
-engine/target/release/imat-engine.exe associate-batch \
+"$ENGINE" associate-batch \
   --manifest work/full-c18/dataset-manifest.json \
   --features-root work/full-c18/baseline/baseline-both-002 \
   --out-dir work/full-c18/engine-batch-baseline-001 --workers 8
 
 # a tuned run covers one polarity only; restrict the batch accordingly
-engine/target/release/imat-engine.exe associate-batch \
+"$ENGINE" associate-batch \
   --manifest work/full-c18/dataset-manifest.json \
   --features-root work/full-c18/baseline/baseline-neg-tuned-002 \
   --out-dir work/full-c18/engine-batch-tuned-neg-001 \
@@ -132,9 +136,8 @@ summaries/<polarity>/<sample>.summary.json
 
 ## MS2-scan-level comparison
 
-Feature IDs are not stable between OpenMS feature tables or between tools.
-Compare runs at the MS2-scan level and, when both sides provide feature m/z and
-RT, compare the assigned feature geometry rather than IDs.
+Feature IDs are tool-local. Compare runs at the MS2-scan level and, when both
+sides provide feature m/z and RT, compare assigned feature geometry.
 
 ```bash
 # baseline vs tuned (both OpenMS feature tables)
@@ -144,11 +147,11 @@ python -X utf8 scripts/compare_assignment_runs.py \
   --label-a baseline --label-b tuned-neg \
   --out work/full-c18/compare-baseline-tuned-neg
 
-# external CD/tidymass export; see --help for column mapping
+# external per-scan reference export; see --help for column mapping
 python -X utf8 scripts/compare_ms2_reference.py \
   --ours-run work/full-c18/engine-batch-baseline-001 \
-  --reference work/full-c18/cd-export.csv \
-  --out work/full-c18/cd-compare \
+  --reference work/full-c18/reference-export.csv \
+  --out work/full-c18/reference-compare \
   --ref-sample-col "Sample Name" --ref-ms2-col "MS2 Scan" \
   --ref-feature-col "Feature ID" --sample-prefix neg:
 ```
@@ -156,5 +159,24 @@ python -X utf8 scripts/compare_ms2_reference.py \
 `compare_ms2_reference.py` expects one row per MS2-to-feature candidate. The
 reference should carry `sample_id`, `ms2_id` (or a scan column), and
 `feature_id`; optional `feature_mz`/`feature_rt_seconds` enable geometry
-agreement. It reports `ref_multi_feature_ms2` explicitly, so a CD/tidymass
-one-to-many export is visible rather than silently collapsed.
+agreement. Only `unique`/`shared_best_owner` quality (or one `is_best` row, or a
+single candidate when neither column exists) counts as `ref_assigned`;
+`ambiguous`, `shared_non_owner`, `no_feature` and multiple unresolved
+candidates do not. It reports `ref_multi_feature_ms2` by distinct feature ID,
+so a multi-candidate reference export stays visible. Scan keys are normalized
+to `<sample>|scan=<int>`; use
+`--ref-scan-col` for tables without `ms2_id` and `--sample-prefix` for names
+without `neg:`/`pos:`.
+
+## Isotope / MS2 report figures
+
+`scripts/isotope_report_figures.py` reads a mirror result directory and calls
+`imat-engine ms2-spectrum` for the selected scans. It requires `matplotlib`
+(`python -m pip install -r scripts/requirements-report.txt`).
+By default it reads `work/full-c18/ms2-mirror-{neg,pos}-004`; override with
+`ISOMETATLAS_MIRROR_ROOT` and `ISOMETATLAS_MIRROR_SUFFIX` (for example
+`ISOMETATLAS_MIRROR_SUFFIX=-006`), and set `ISOMETATLAS_BUILD_ROOT` to the
+external engine build root described in `BUILDING.md`. The mzML tree can be
+pointed to separately with `ISOMETATLAS_MZML_ROOT`; it defaults to
+`<mirror-root>/mzml`. The positive rejected example is read from the `pos`
+tree; do not reuse a `neg` spectrum.

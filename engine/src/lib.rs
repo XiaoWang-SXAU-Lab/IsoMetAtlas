@@ -8,6 +8,9 @@ pub mod associate;
 pub mod batch;
 pub mod export;
 pub mod features;
+pub mod isotope;
+pub mod ms2_mirror;
 pub mod mzml;
+pub mod network;
 
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");

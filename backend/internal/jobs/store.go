@@ -50,8 +50,7 @@ func (s *Store) List() []*Job {
 	defer s.mu.Unlock()
 	out := make([]*Job, 0, len(s.jobs))
 	for _, j := range s.jobs {
-		cp := *j
-		out = append(out, &cp)
+		out = append(out, cloneJob(j))
 	}
 	sort.Slice(out, func(i, k int) bool { return out[i].CreatedAt > out[k].CreatedAt })
 	return out
@@ -64,15 +63,13 @@ func (s *Store) Get(id string) (*Job, bool) {
 	if !ok {
 		return nil, false
 	}
-	cp := *j
-	return &cp, true
+	return cloneJob(j), true
 }
 
 func (s *Store) Save(j *Job) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	cp := *j
-	s.jobs[j.ID] = &cp
+	s.jobs[j.ID] = cloneJob(j)
 	return s.flushLocked()
 }
 

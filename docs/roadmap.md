@@ -174,17 +174,25 @@ Acceptance criteria:
 ## M4 — Vue application
 
 - [x] job dashboard: create Rust/OpenMS jobs, poll status, view logs/artifacts;
+- [x] CSV/TSV evidence table browser with paging and exact-value filters;
 - [ ] upload/register files and configure a full run;
-- [ ] feature table browser (Parquet/CSV);
+- [ ] Parquet/feature-table browser (CSV/TSV evidence browsing is available);
 - [ ] MS1/MS2 assignment viewer with ambiguity flags;
 - [ ] feature-network and annotation views with ECharts.
 
 ## M5 — Networks and annotation
 
-- feature network construction (isotope/adduct/ISF/RT/abundance);
-- spectral library matching (HMDB/MassBank/MoNA/PlantCyc/KEGG) in Rust;
-- carbon/¹³C consistency checks;
-- candidate evidence tables and audit reports.
+- [x] isotope-chain recognition, C12/C13 candidate pairing and MS2 mirror
+      validation prototype (`docs/isotope-pairing-prototype-20261201.md`);
+- [x] feature-network prototype: natural isotope, adduct, ISF, recurrent
+      ion, all-pair-compatible adduct components and de-duplication groups
+      (`docs/feature-network-20261202.md`); ISF and recurrent ions are not
+      merged into molecule components;
+- [ ] spectral library matching (HMDB/MassBank/MoNA/PlantCyc/KEGG) in Rust;
+- [ ] fragment-specific ¹³C consistency checks (current mirror uses precursor
+      `n_13c` for all fragments);
+- [ ] candidate evidence tables and curation/audit reports beyond the
+      prototype.
 
 ## M6 — Validation and packaging
 

@@ -4,19 +4,18 @@
 //! assignment table. Samples run in a bounded rayon pool. A failure is
 //! recorded per sample and does not stop the rest of the batch.
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::collections::{BTreeMap, HashMap};
+use std::io::ErrorKind;
+use std::path::{Component, Path, PathBuf};
 use std::time::Instant;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use chrono::{SecondsFormat, Utc};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::associate::{associate, AssociateOptions, AssociateSummary};
-use crate::export::{
-    ensure_parent, write_rows_csv, write_rows_parquet, write_summary_json,
-};
+use crate::associate::{AssociateOptions, AssociateSummary, associate, validate_tolerances};
+use crate::export::{ensure_parent, write_rows_csv, write_rows_parquet, write_summary_json};
 use crate::features::read_featurexml;
 use crate::mzml::read_ms2;
 
@@ -188,7 +187,12 @@ pub struct SampleResult {
 }
 
 impl SampleResult {
-    fn failed(sample: &SampleRecord, features_path: PathBuf, error: String, elapsed_seconds: f64) -> Self {
+    fn failed(
+        sample: &SampleRecord,
+        features_path: PathBuf,
+        error: String,
+        elapsed_seconds: f64,
+    ) -> Self {
         Self {
             sample_id: sample.sample_id.clone(),
             polarity: sample.polarity.clone(),
@@ -292,6 +296,153 @@ fn sanitize_component(value: &str) -> String {
         .collect()
 }
 
+/// Validate a manifest value that is used directly as one path component.
+fn validate_path_component(
+    field: &str,
+    sample: &SampleRecord,
+    value: &str,
+    allow_empty: bool,
+) -> Result<()> {
+    if value.is_empty() {
+        if allow_empty {
+            return Ok(());
+        }
+        bail!("sample {}: {} must not be empty", sample.sample_id, field);
+    }
+    if value == "." || value == ".." {
+        bail!(
+            "sample {}: {} must not be '.' or '..' (got {:?})",
+            sample.sample_id,
+            field,
+            value
+        );
+    }
+    if value.contains('/') || value.contains('\\') || value.contains(':') || value.contains('\0') {
+        bail!(
+            "sample {}: {} must be a single safe path component without separators, ':' or NUL (got {:?})",
+            sample.sample_id,
+            field,
+            value
+        );
+    }
+    Ok(())
+}
+
+/// Validate a manifest value that is sanitized before it enters a path.
+fn validate_sanitized_component(
+    field: &str,
+    sample: &SampleRecord,
+    value: &str,
+    allow_empty: bool,
+) -> Result<()> {
+    let sanitized = sanitize_component(value);
+    validate_path_component(field, sample, &sanitized, allow_empty)
+}
+
+/// Validate that a features template (or expanded path) stays relative and
+/// cannot escape `features_root` on either Unix or Windows.
+fn validate_relative_path(description: &str, value: &str) -> Result<()> {
+    if value.is_empty() {
+        bail!("{description} must not be empty");
+    }
+    if value.contains('\0') {
+        bail!("{description} must not contain NUL");
+    }
+    if value.contains('\\') {
+        bail!("{description} must use '/' separators; '\\' is not allowed");
+    }
+    let bytes = value.as_bytes();
+    if bytes.first() == Some(&b'/') {
+        bail!("{description} must be relative to features_root");
+    }
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        bail!("{description} must not be a drive-absolute path");
+    }
+    for component in Path::new(value).components() {
+        match component {
+            Component::Normal(_) | Component::CurDir => {}
+            Component::ParentDir => {
+                bail!("{description} must not contain '..': {value}");
+            }
+            Component::RootDir | Component::Prefix(_) => {
+                bail!("{description} must be relative to features_root: {value}");
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_sample_paths(sample: &SampleRecord) -> Result<()> {
+    validate_path_component("polarity", sample, &sample.polarity, false)?;
+    validate_path_component("normalized_id", sample, &sample.normalized_id, false)?;
+    validate_sanitized_component("sample_id", sample, &sample.sample_id, false)?;
+    validate_sanitized_component("role", sample, &sample.role, true)?;
+    validate_sanitized_component("group", sample, &sample.group, true)?;
+    Ok(())
+}
+
+fn ensure_within(root: &Path, path: &Path, description: &str) -> Result<()> {
+    if path.starts_with(root) {
+        return Ok(());
+    }
+    bail!(
+        "{description} escapes {}: {}",
+        root.display(),
+        path.display()
+    )
+}
+
+/// Validate every selected sample before any output directory is created or
+/// worker starts. This rejects path traversal, symlink escapes that can be
+/// checked now, and two samples that would write the same output files.
+fn preflight_samples(
+    selected: &[SampleRecord],
+    features_template: &str,
+    features_root: &Path,
+) -> Result<()> {
+    validate_relative_path("features_template", features_template)?;
+    let mut outputs: HashMap<(String, String), String> = HashMap::new();
+    for sample in selected {
+        validate_sample_paths(sample)?;
+        let rel = expand_features_template(features_template, sample);
+        validate_relative_path(
+            &format!("features path for sample {}", sample.sample_id),
+            &rel,
+        )?;
+        let feature_path = features_root.join(&rel);
+        ensure_within(features_root, &feature_path, "feature path")?;
+        match std::fs::canonicalize(&feature_path) {
+            Ok(resolved) => ensure_within(features_root, &resolved, "resolved feature path")?,
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(error).with_context(|| {
+                    format!(
+                        "resolving featureXML for sample {}: {}",
+                        sample.sample_id,
+                        feature_path.display()
+                    )
+                });
+            }
+        }
+        // Compare case-insensitively: the engine also runs on Windows, where
+        // QC_01 and qc_01 would overwrite the same output file.
+        let key = (
+            sample.polarity.to_lowercase(),
+            sample.normalized_id.to_lowercase(),
+        );
+        if let Some(previous) = outputs.insert(key, sample.sample_id.clone()) {
+            bail!(
+                "samples {} and {} map to the same output paths (polarity={}, normalized_id={})",
+                previous,
+                sample.sample_id,
+                sample.polarity,
+                sample.normalized_id
+            );
+        }
+    }
+    Ok(())
+}
+
 fn write_json_atomic(path: &Path, value: &impl Serialize) -> Result<()> {
     ensure_parent(path)?;
     let tmp = path.with_extension(format!(
@@ -322,9 +473,7 @@ pub fn run_batch(
     if opts.workers == 0 {
         bail!("workers must be >= 1");
     }
-    if opts.mz_tol_ppm <= 0.0 || opts.rt_tol_seconds < 0.0 {
-        bail!("mz tolerance must be > 0 and RT tolerance must be >= 0");
-    }
+    validate_tolerances(opts.mz_tol_ppm, opts.rt_tol_seconds)?;
 
     let mut selected: Vec<SampleRecord> = manifest
         .samples
@@ -347,6 +496,10 @@ pub fn run_batch(
         bail!("no samples selected from manifest");
     }
 
+    let features_root = std::fs::canonicalize(&opts.features_root)
+        .with_context(|| format!("resolving features root {}", opts.features_root.display()))?;
+    preflight_samples(&selected, &opts.features_template, &features_root)?;
+
     if opts.out_dir.exists() && std::fs::read_dir(&opts.out_dir)?.next().is_some() {
         bail!(
             "output directory exists and is not empty: {}",
@@ -354,8 +507,10 @@ pub fn run_batch(
         );
     }
     std::fs::create_dir_all(&opts.out_dir)?;
-    let assignments_root = opts.out_dir.join("assignments");
-    let summaries_root = opts.out_dir.join("summaries");
+    let out_dir = std::fs::canonicalize(&opts.out_dir)
+        .with_context(|| format!("resolving output directory {}", opts.out_dir.display()))?;
+    let assignments_root = out_dir.join("assignments");
+    let summaries_root = out_dir.join("summaries");
     std::fs::create_dir_all(&assignments_root)?;
     std::fs::create_dir_all(&summaries_root)?;
 
@@ -387,9 +542,9 @@ pub fn run_batch(
         samples: Vec::new(),
         notes: Vec::new(),
     };
-    let status_path = opts.out_dir.join("batch-status.json");
+    let status_path = out_dir.join("batch-status.json");
     write_json_atomic(&status_path, &summary)?;
-    std::fs::write(opts.out_dir.join("STATUS"), "running\n")?;
+    std::fs::write(out_dir.join("STATUS"), "running\n")?;
 
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(opts.workers)
@@ -398,7 +553,15 @@ pub fn run_batch(
     let results: Vec<SampleResult> = pool.install(|| {
         selected
             .par_iter()
-            .map(|sample| process_sample(sample, opts, &assignments_root, &summaries_root))
+            .map(|sample| {
+                process_sample(
+                    sample,
+                    opts,
+                    &features_root,
+                    &assignments_root,
+                    &summaries_root,
+                )
+            })
             .collect()
     });
     let mut results = results;
@@ -450,12 +613,9 @@ pub fn run_batch(
     ];
 
     write_json_atomic(&status_path, &summary)?;
-    write_json_atomic(&opts.out_dir.join("batch-summary.json"), &summary)?;
-    write_summary_csv(&opts.out_dir.join("batch-summary-samples.csv"), &summary.samples)?;
-    std::fs::write(
-        opts.out_dir.join("STATUS"),
-        format!("{}\n", summary.status),
-    )?;
+    write_json_atomic(&out_dir.join("batch-summary.json"), &summary)?;
+    write_summary_csv(&out_dir.join("batch-summary-samples.csv"), &summary.samples)?;
+    std::fs::write(out_dir.join("STATUS"), format!("{}\n", summary.status))?;
     let _ = manifest_path;
     Ok(summary)
 }
@@ -463,18 +623,28 @@ pub fn run_batch(
 fn process_sample(
     sample: &SampleRecord,
     opts: &BatchOptions,
+    features_root: &Path,
     assignments_root: &Path,
     summaries_root: &Path,
 ) -> SampleResult {
     let timer = Instant::now();
     let rel = expand_features_template(&opts.features_template, sample);
-    let features_path = opts.features_root.join(&rel);
+    let unresolved_features_path = features_root.join(&rel);
     let mzml_path = PathBuf::from(&sample.mzml_path);
 
     let result = (|| -> Result<(AssociateSummary, PathBuf, Option<PathBuf>, PathBuf)> {
-        let features = read_featurexml(&features_path).with_context(|| {
-            format!("reading featureXML {}", features_path.display())
-        })?;
+        // Re-check containment on the resolved file to close the symlink gap
+        // between preflight and reading.
+        let features_path =
+            std::fs::canonicalize(&unresolved_features_path).with_context(|| {
+                format!(
+                    "resolving featureXML {}",
+                    unresolved_features_path.display()
+                )
+            })?;
+        ensure_within(features_root, &features_path, "resolved feature path")?;
+        let features = read_featurexml(&features_path)
+            .with_context(|| format!("reading featureXML {}", features_path.display()))?;
         let mzml = read_ms2(&mzml_path)
             .with_context(|| format!("reading mzML {}", mzml_path.display()))?;
         let associate_opts = AssociateOptions {
@@ -491,7 +661,8 @@ fn process_sample(
             mzml.ms2_with_selected_ion,
             mzml.ms2_with_any_precursor,
             &associate_opts,
-        );
+        )
+        .with_context(|| format!("associating sample {}", sample.sample_id))?;
 
         let csv_path = assignments_root
             .join(&sample.polarity)
@@ -522,7 +693,7 @@ fn process_sample(
             normalized_id: sample.normalized_id.clone(),
             status: "succeeded".to_string(),
             error: None,
-            features_path: features_path.display().to_string(),
+            features_path: unresolved_features_path.display().to_string(),
             mzml_path: sample.mzml_path.clone(),
             assignment_csv: Some(csv_path.display().to_string()),
             assignment_parquet: parquet_path.map(|p| p.display().to_string()),
@@ -544,21 +715,20 @@ fn process_sample(
         },
         Err(error) => SampleResult::failed(
             sample,
-            features_path,
+            unresolved_features_path,
             format!("{error:#}"),
             timer.elapsed().as_secs_f64(),
         ),
     }
 }
 
-fn breakdown(
-    results: &[SampleResult],
-    key_fn: impl Fn(&SampleResult) -> String,
-) -> Vec<Breakdown> {
+fn breakdown(results: &[SampleResult], key_fn: impl Fn(&SampleResult) -> String) -> Vec<Breakdown> {
     let mut map: BTreeMap<String, Breakdown> = BTreeMap::new();
     for r in results {
         let key = key_fn(r);
-        map.entry(key.clone()).or_insert_with(|| Breakdown::new(key)).add(r);
+        map.entry(key.clone())
+            .or_insert_with(|| Breakdown::new(key))
+            .add(r);
     }
     let mut values: Vec<Breakdown> = map.into_values().collect();
     for value in &mut values {
@@ -638,10 +808,8 @@ mod tests {
 
     #[test]
     fn expands_default_template() {
-        let path = expand_features_template(
-            "{polarity}/features/{normalized_id}.featureXML",
-            &sample(),
-        );
+        let path =
+            expand_features_template("{polarity}/features/{normalized_id}.featureXML", &sample());
         assert_eq!(path, "neg/features/QC_01.featureXML");
     }
 
@@ -649,6 +817,109 @@ mod tests {
     fn sanitizes_sample_id() {
         let path = expand_features_template("{sample_id}.featureXML", &sample());
         assert_eq!(path, "neg_QC_01.featureXML");
+    }
+
+    fn test_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir()
+            .join("imat-engine-tests")
+            .join(format!("{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn rejects_unsafe_manifest_path_fields() {
+        for (field, value) in [
+            ("polarity", "../neg"),
+            ("polarity", "..\\neg"),
+            ("polarity", "/neg"),
+            ("polarity", "C:neg"),
+            ("normalized_id", "../QC_01"),
+            ("normalized_id", ".."),
+            ("normalized_id", "a/b"),
+            ("normalized_id", "a\\b"),
+        ] {
+            let mut s = sample();
+            match field {
+                "polarity" => s.polarity = value.to_string(),
+                "normalized_id" => s.normalized_id = value.to_string(),
+                _ => unreachable!(),
+            }
+            assert!(
+                validate_sample_paths(&s).is_err(),
+                "{field}={value:?} should be rejected"
+            );
+        }
+        let mut s = sample();
+        s.sample_id = "..".to_string();
+        assert!(validate_sample_paths(&s).is_err());
+        assert!(validate_sample_paths(&sample()).is_ok());
+    }
+
+    #[test]
+    fn rejects_unsafe_templates_and_accepts_default() {
+        assert!(
+            validate_relative_path(
+                "features_template",
+                "{polarity}/features/{normalized_id}.featureXML"
+            )
+            .is_ok()
+        );
+        for template in [
+            "",
+            "/abs/path.featureXML",
+            "C:/abs/path.featureXML",
+            "..\\escape.featureXML",
+            "../escape.featureXML",
+            "a/../../escape.featureXML",
+            "\\\\server\\share\\x.featureXML",
+        ] {
+            assert!(
+                validate_relative_path("features_template", template).is_err(),
+                "{template:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn preflight_rejects_duplicate_output_paths() {
+        let root = test_dir("preflight-duplicates");
+        let mut a = sample();
+        a.sample_id = "neg:A".to_string();
+        let mut b = sample();
+        b.sample_id = "neg:B".to_string();
+        b.normalized_id = "qc_01".to_string();
+        let err = preflight_samples(
+            &[a, b],
+            "{polarity}/features/{normalized_id}.featureXML",
+            &root,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("same output paths"), "{err:#}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn preflight_rejects_symlink_escape() {
+        let root = test_dir("preflight-symlink-root");
+        let outside = test_dir("preflight-symlink-outside");
+        let outside_file = outside.join("escape.featureXML");
+        std::fs::write(
+            &outside_file,
+            "<featureMap><featureList><feature id='x'><position dim='0'>1</position><position dim='1'>2</position></feature></featureList></featureMap>",
+        )
+        .unwrap();
+        let link = root.join("escape.featureXML");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&outside_file, &link).unwrap();
+        let mut s = sample();
+        s.normalized_id = "escape".to_string();
+        let err = preflight_samples(&[s], "{normalized_id}.featureXML", &root).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("escapes"),
+            "expected containment error, got {err:#}"
+        );
+        let _ = std::fs::remove_file(&link);
     }
 
     #[test]

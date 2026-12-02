@@ -1,33 +1,34 @@
-# 开发交接 · 2026-12-01
+# 开发交接 · 2026-12-02
 
 ## 定位与版本
 
 项目：IsoMetAtlas。目标是**助攻同位素标记法代谢物建库**，以轻/重同位素（例如 ¹²C/¹³C）证据及逐样本 MS1–MS2 关联构建可审计的谱库工作流。
 
-源码仓库：<https://github.com/XiaoWang-SXAU-Lab/IsoMetAtlas>；默认分支 `main`；初始版本 `v0.1.0` 为源码开发预发布。组件当前版本均为 0.1.0。不要将该版本解读为已完成配对/建库或独立审查通过。
+源码仓库：<https://github.com/XiaoWang-SXAU-Lab/IsoMetAtlas>；默认分支 `main`；发布基线 `v0.1.0` 为源码开发预发布。当前工作树包含审查修复、原生 OpenMS、macOS 打包、同位素/MS2 原型和 feature-network 后端；已整理到 `feature-network-handoff-20261202` 分支，基于 `main` 的 `95354e3`，准备推送。**尚未发布新版本**。
 
 ## 接手顺序
 
-1. 先检查本机 `git status`，保留自己的修改，不用 reset/clean 覆盖工作。
-2. 阅读 README、BUILDING、docs/data-contracts.md 与 docs/scientific-boundaries.md。
-3. 阅读 `docs/codex-review-prompt-20261201.md` 与根目录 `claude-fix-prompt-20261201.md`。
-4. 在 `codex/` 前缀的修复分支逐项验证并修复审查问题，增加有意义的小型回归测试。
-5. 在 `docs/claude-fix-report-20261201.md` 写逐项结果与证据。初始交接时没有该完成报告。
-6. 修复及复审后再推进同位素配对、证据浏览和建库导出；不要直接拿当前边界行为当科学结论。
+1. 先检查 `git status`；保留工作树修改，不要 reset/clean。交接分支为
+   `feature-network-handoff-20261202`；合并前先复核分支 diff。
+2. 阅读 README、BUILDING、docs/data-contracts.md、docs/scientific-boundaries.md。
+3. 阅读 `docs/claude-fix-report-20261201.md`（逐项修复证据）和 `docs/isotope-pairing-prototype-20261201.md`。
+4. 在任何新改动前先跑本文件的验证命令；不要把历史 Mac 结果当作 Windows 本机结果。
+5. 继续推进碎片特异性同位素证据、证据浏览和建库导出；不要直接把候选/镜像支持当作身份结论。
 
 ## 已实现与尚未实现
 
 | 层 | 当前状态 |
 |---|---|
-| OpenMS / Python | 预处理、参数试验、历史 C18 内测报告 |
-| Rust | 单样本与 manifest batch 的 scan-level association；CSV/Parquet |
-| Go | 任务 API、JSON store、外部进程、取消、日志和产物路径 |
-| Vue | 任务 dashboard；没有 feature/MS2 viewer |
-| 同位素建库 | 轻/重配对、同位素证据整合、整理与导出待实现 |
+| OpenMS / Python | 预处理、参数试验、历史 C18 内测报告；macOS 原生 OpenMS bundle |
+| Rust | 单样本与 manifest batch 的 scan-level association；CSV/Parquet；同位素链/配对和 MS2 镜像验证原型 |
+| Go | 任务 API、JSON store、外部进程、取消、日志、产物；Docker 与 native OpenMS；association/isotope/mirror/feature-network job |
+| Vue | 任务 dashboard + CSV/TSV evidence table browser；可提交已有 association/isotope/mirror job；feature_network 目前通过 API 创建；没有谱图/Parquet viewer |
+| Feature network | 同位素/加合物/ISF/recurrent ion 关系、全对中性质量兼容的加合物组件与去冗余分组；ISF 与 recurrent 不合并；见 `docs/feature-network-20261202.md` |
+| 同位素建库 | 候选配对和 MS2 镜像已有原型；整理、人工审查、建库导出待实现 |
 
-## 待修问题
+## 审查修复状态
 
-独立审查结论为 FAIL；修复 prompt 含复现线索与验收要求：
+独立审查的 10 项问题见 `docs/claude-fix-report-20261201.md`，当前工作树报告为 FIXED，并有本地测试/CLI 复现：
 
 1. Rust 模板/manifest 路径逃逸及输出冲突。
 2. Go OpenMS 最终输出路径包含检查。
@@ -40,38 +41,87 @@
 9. 空 assignment CSV 没有 header/schema。
 10. Go manager/store 的 job 返回值与嵌套数据共享可变状态。
 
-这些是审查发现，接手者仍须逐项验证；没有修复证据不得标记 FIXED。
+第二轮独立审查的 A–I 修复已进入工作树：零 cosine 比较不再归为 `no_ms2`、镜像诊断分离、同位素几何链与天然同位素证据分离、零 RT 有限评分、同 heavy 多电荷假设与多 heavy 分开统计、截断前判 tie、带符号 charge 按 |z|、跨平台路径、报告 polarity/ppm 一致。修复报告见 `docs/claude-fix-report-20261201-round2.md`。
 
-## 已有验证证据（历史审查，不是新发布验收）
+这不是发布 PASS。残余风险：Windows junction/device name/trailing-dot 语义未完整覆盖；没有真实 CD/tidymass 参考表；MS2 镜像仍使用 precursor `n_13c` 而非碎片特异性标记数；历史实验数字/图片需要授权后用当前实现重生成；没有身份/FDR/建库验证。
 
-- 在 engine/ 执行 cargo test：7 个测试通过。
-- Python 两个 comparison 脚本 py_compile 通过。
-- Vue npm run build 通过。
-- 该审查会话 Go 不在 PATH，go test/go vet 未验证。仓库 build helper 描述了便携 Go 的发现方式。
-- 根目录 Cargo --manifest-path 的附加尝试因缺 dlltool.exe 失败；不能将其当 association 逻辑失败。
-- 极小独立 probes 证实 NaN 平局、nested feature、assigned 总数、空 CSV 及 reference 语义/key 问题。临时 probes 不发布，修复者应重建正式回归测试。
+## 当前验证证据
 
-源 CI 的结果以 GitHub Actions 为准；不能用历史成功替代新提交检查。
+在 Windows 工作树（本机）最近一次运行：
+
+| 命令 | 结果 |
+|---|---|
+| `cargo test --manifest-path engine/Cargo.toml` + release build（外部 target） | 49 tests pass |
+| `backend/build.ps1`（外部 build root） | go test + build pass |
+| `backend/` `go vet ./...` | pass |
+| `backend/` `CGO_ENABLED=1 go test -race ./...` | pass |
+| `python -m unittest discover -s scripts/tests -p 'test_*.py'` | 23 tests pass |
+| `web/build.ps1`（外部 build root，含 `npm test`） | 3 tests pass + Vite 6.4.6 build |
+
+历史 Mac 验证（不是本机发布验收）：
+
+- 原生 osx-arm64 OpenMS 59/59 成功；Rust 全量 native 结果与 baseline 一致；
+- 一个 Docker OpenMS job 和一个 native job 通过 Go API；
+- pre/post review 的 59 样本 assignment CSV/Parquet byte-identical。
+
+MS2 镜像原型（本机，基于已有 consensus/assignment/mzML；以下数字是第二轮修复前的历史结果，当前实现需重跑）：
+
+```text
+neg: 38,195 pair candidates; 1,896 with MS2; 105 supported; 265 supported_ambiguous
+     clean subset: 5,114 pairs; 752 with MS2; 33 supported; 50 supported_ambiguous;
+                   167 weak; 502 rejected; 4,362 no_ms2
+pos: 44,890 pair candidates; 1,611 with MS2; 55 supported; 98 supported_ambiguous
+     clean subset: 5,173 pairs; 653 with MS2; 26 supported; 26 supported_ambiguous;
+                   117 weak; 484 rejected; 4,520 no_ms2
+```
+
+Feature network 全量原型（本机，2026-12-02，当前实现）：
+
+```text
+neg: 135,314 features; 86,905 edges; 1,169 core edges; 657 components;
+     1,352 dedup features; 26,583 recurrent clusters; 91,626 recurrent features
+pos: 150,458 features; 118,295 edges; 2,636 core edges; 1,259 components;
+     2,621 dedup features; 27,892 recurrent clusters; 104,204 recurrent features
+```
+
+这些是全量、未过滤 consensus 的描述性计数，不是 recall/精度估计；ISF 与
+recurrent 均未合并。详见 `docs/feature-network-20261202.md`。
+
+Go API `feature_network` job 已在本机通过：negative consensus 约 2 s 完成，
+artifact 与 `/tables`、`/table?path=network-components.csv` 均返回正常。
 
 ## 数据与环境
 
-不分发 work/、59 样本数据、转换器、vendor DLL、本机 tools/、依赖缓存、EXE、review-probes/。仓库历史报告中的统计不是本次重新跑出的结果；配置中的绝对路径需自行调整。
+不分发 `work/`、59 样本数据、转换器、vendor DLL、本机 tools/、依赖缓存、EXE、`review-probes/`。仓库历史报告中的统计不是本次重新跑出的结果；配置中的绝对路径需自行调整。
 
-不要求运行 Docker、59 样本数据集或真实 CD/tidymass 对照。不访问大型 work/ 产物。测试临时目录放仓库内，缺工具如实记 NOT VERIFIED，不伪造 PASS。
+不要求运行 Docker、59 样本数据集或真实外部参考对照。测试临时目录放仓库内，缺工具如实记 NOT VERIFIED，不伪造 PASS。
+
+当前机器工具链与构建目录：
+
+- Rust stable GNU target；WinLibs `mingw64/bin` 按 `engine/build.ps1` 加入 PATH；
+- Go 1.27.4 便携路径由 `backend/build.ps1` 自动查找；
+- Windows 构建根：`%LOCALAPPDATA%\IsoMetAtlas-build\windows-amd64`；
+- macOS 构建根：`~/Library/Caches/IsoMetAtlas-build/macos-<arch>`（Apple Silicon 为 `macos-arm64`）；
+- 所有组件脚本都把 `cargo-target/`、`bin/`、`web-src/node_modules/` 和
+  `web-dist/` 放在构建根中，**不要**在 Synology 同步的源码树里执行
+  `cargo build`、`go build`、`npm ci` 或 `npm run build`；详见 `BUILDING.md`；
+- Node 24/npm；`web/node_modules` 必须留在当前平台的构建根，不能跨平台同步；
+- Synology Drive Client 不读取 `.gitignore`，需在同步任务里额外忽略
+  `node_modules`、`target`、`dist`、`bin`、`packaging/macos/build`、
+  `review-probes`、`review-tmp`、`*.exe`；否则删除的构建目录会被另一台机器恢复。
+  具体位置见 `BUILDING.md` 的 “Synology Drive client filter”。
+
+## 下一步
+
+1. 对 feature network 接入过滤后的 feature table（blank/QC/intensity/blank ratio），比较组件数与旧版 13,791-node 原型；当前全量表计数不是 recall 估计。
+2. 增加碎片特异性 ¹³C 数量/部分标记位移的 MS2 mirror 搜索，减少 false negative。
+3. 已完成 Go API table 端点和 Vue CSV/TSV 证据表浏览；前端展示需求由用户确认后再做谱图 viewer、Parquet 特征表浏览和 summary 卡片。
+4. 与 MS-DIAL stable-isotope carbon-number 或真实外部参考对比。
+5. 做人工审核/建库导出（保留 candidate、clean、supported、supported_ambiguous 的区分）。
+6. 若发布，更新 VERSION、engine/Go/web 版本和 NEWS，再打新的 prerelease tag。
 
 ## 版本管理
 
-- VERSION、engine/Cargo.toml（及 Cargo.lock 对应包）、web/package.json/package-lock.json、Go health 中的应用版本应在后续发布时一致更新。
-- NEWS.md 记录用户可见变更；开发先记 Unreleased。
-- 发布使用 `vMAJOR.MINOR.PATCH` tag；开发快照标 prerelease，修复前不发布稳定版。
-- 源码发布不含安装包；后续打包必须另做许可与构建验证。
-
-## 本次仓库发布准备验证
-
-发布准备时通过 backend/build.ps1 所描述的已有便携 Go 路径找到 Go 1.27.4：go test ./... 与 go vet ./... 均退出 0；此前审查“Go 不在 PATH”只描述当时的命令环境，不代表机器完全没有安装。
-
-本次 Python comparison 脚本 py_compile 和 Vue npm run build 亦退出 0。未运行 Docker 或完整实验数据。已通过的基础测试不覆盖全部未修审查问题。
-
-Rust 首次发布准备重编译仍因 dlltool 不在 PATH 失败；按 engine/build.ps1 的发现规则将已有 WinLibs mingw64/bin 加入当前进程 PATH 后，在 engine/ 执行 cargo test --locked 退出 0，7 个测试通过。图标接入后 Vue 再次 npm run build 退出 0。图标 PNG 的透明通道已检查，仓库与应用拷贝字节一致。
-
-图标通过内置 ImageGen 生成，含 ¹²C/¹³C 轻重成对符号、对应谱峰与谱库意象；提示词与用途说明位于 assets/branding/。UI branding 是本次唯一应用展示改动，审查中的分析逻辑问题未在此交接任务修复。
+- VERSION、engine/Cargo.toml（及 Cargo.lock）、web/package.json/package-lock、Go health 版本应在发布时一致更新。
+- NEWS.md 的 Unreleased 记录用户可见变更；发布使用 `vMAJOR.MINOR.PATCH` tag。
+- 源码发布不含安装包；打包需另做许可与构建验证。

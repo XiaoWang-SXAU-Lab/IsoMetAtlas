@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 )
@@ -18,6 +19,7 @@ type ExecSpec struct {
 	Name string
 	Args []string
 	Dir  string
+	Env  []string
 }
 
 func (r *Runner) Run(ctx context.Context, spec ExecSpec, logw io.Writer) execResult {
@@ -29,6 +31,9 @@ func (r *Runner) Run(ctx context.Context, spec ExecSpec, logw io.Writer) execRes
 	}
 	cmd := exec.CommandContext(ctx, spec.Name, spec.Args...)
 	cmd.Dir = spec.Dir
+	if len(spec.Env) > 0 {
+		cmd.Env = mergeEnv(os.Environ(), spec.Env)
+	}
 	if logw != nil {
 		cmd.Stdout = logw
 		cmd.Stderr = logw
@@ -44,6 +49,26 @@ func (r *Runner) Run(ctx context.Context, spec ExecSpec, logw io.Writer) execRes
 		res.Err = ctx.Err()
 	}
 	return res
+}
+
+// mergeEnv applies overrides last so a child process sees the intended value
+// even when the parent already exported the same key.
+func mergeEnv(base, overrides []string) []string {
+	out := append([]string(nil), base...)
+	for _, kv := range overrides {
+		key, _, ok := strings.Cut(kv, "=")
+		if !ok {
+			continue
+		}
+		filtered := out[:0]
+		for _, existing := range out {
+			if !strings.HasPrefix(existing, key+"=") {
+				filtered = append(filtered, existing)
+			}
+		}
+		out = append(filtered, kv)
+	}
+	return out
 }
 
 func quoteArgs(args []string) []string {

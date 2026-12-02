@@ -24,9 +24,11 @@ func main() {
 	if runtime.GOOS == "windows" {
 		engineName += ".exe"
 	}
-	engineBin := flag.String("engine-bin", envOr("ISOMETATLAS_ENGINE_BIN", filepath.Join("engine", "target", "release", engineName)), "Rust engine binary")
+	buildRoot := platformBuildRoot()
+	engineBin := flag.String("engine-bin", envOr("ISOMETATLAS_ENGINE_BIN", filepath.Join(buildRoot, "bin", engineName)), "Rust engine binary")
 	dockerBin := flag.String("docker-bin", envOr("ISOMETATLAS_DOCKER_BIN", "docker"), "docker executable")
-	webDir := flag.String("web-dir", envOr("ISOMETATLAS_WEB_DIR", filepath.Join("web", "dist")), "built Vue directory")
+	openmsRoot := flag.String("openms-root", envOr("ISOMETATLAS_OPENMS_ROOT", ""), "native OpenMS root (bin/, lib/, share/OpenMS); empty uses Docker")
+	webDir := flag.String("web-dir", envOr("ISOMETATLAS_WEB_DIR", filepath.Join(buildRoot, "web-dist")), "built Vue directory")
 	maxJobs := flag.Int("max-jobs", 2, "maximum concurrently executing jobs")
 	flag.Parse()
 
@@ -34,6 +36,7 @@ func main() {
 		DataDir:           *dataDir,
 		EngineBin:         *engineBin,
 		DockerBin:         *dockerBin,
+		OpenMSRoot:        *openmsRoot,
 		MaxConcurrentJobs: *maxJobs,
 	})
 	if err != nil {
@@ -70,4 +73,22 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// platformBuildRoot keeps native binaries and web assets out of the synced
+// source tree. The component build scripts use the same layout and honor
+// ISOMETATLAS_BUILD_ROOT.
+func platformBuildRoot() string {
+	if root := os.Getenv("ISOMETATLAS_BUILD_ROOT"); root != "" {
+		return root
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return filepath.Join("build")
+	}
+	platform := runtime.GOOS
+	if platform == "darwin" {
+		platform = "macos"
+	}
+	return filepath.Join(cache, "IsoMetAtlas-build", platform+"-"+runtime.GOARCH)
 }

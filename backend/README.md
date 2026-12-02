@@ -1,45 +1,60 @@
 # Go API / job orchestrator
 
 Status: **M3 MVP implemented** (job API, file-backed store, OpenMS and Rust
-process runners, cancellation, logs, artifacts). SQLite/PostgreSQL and upload
-endpoints are not implemented yet.
+process runners, cancellation, logs, artifacts).
 
-The Go API never links OpenMS or Rust. It invokes them as separate processes in
-isolated run directories, records the command, log, exit code and artifacts,
-and serves the built Vue application.
+The Go API invokes OpenMS and Rust as separate processes in isolated run
+directories, records the command, log, exit code and artifacts, and serves the
+built Vue application.
 
 ## Build
 
-Go 1.24+ is required. On this workstation Go is installed portably at:
+Go 1.24+ is required. `build.ps1`/`build.sh` put the API binary in the
+platform build root, outside the Synology-synced checkout:
 
-```text
-C:\Users\siriu\AppData\Local\Programs\go\bin\go.exe
+```powershell
+# Windows; Go on PATH or under %LOCALAPPDATA%\Programs\go
+cd backend
+powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
-
-Add it to the session PATH (Git Bash):
 
 ```bash
-export PATH="/c/Users/siriu/AppData/Local/Programs/go/bin:$PATH"
+# macOS/Linux
 cd backend
-go test ./...
-go build -trimpath -o bin/isometatlas-api.exe ./cmd/isometatlas-api
+./build.sh
 ```
+
+The default roots are documented in `BUILDING.md`; set
+`ISOMETATLAS_BUILD_ROOT` to override them consistently for engine, API and web.
 
 ## Run
 
-From the project root:
+When the build scripts and API use the same `ISOMETATLAS_BUILD_ROOT`, the API
+finds `<build-root>/bin/imat-engine[.exe]` and `<build-root>/web-dist`
+automatically:
 
 ```bash
-backend/bin/isometatlas-api.exe \
-  --addr 127.0.0.1:8080 \
+# macOS/Linux
+"$ISOMETATLAS_BUILD_ROOT/bin/isometatlas-api" --addr 127.0.0.1:8080 --data-dir work/api
+```
+
+```powershell
+# Windows
+& "$env:ISOMETATLAS_BUILD_ROOT\bin\isometatlas-api.exe" --addr 127.0.0.1:8080 --data-dir work/api
+```
+
+For a bundled native OpenMS environment, point `--openms-root` at the directory
+that contains `bin/`, `lib/` and `share/OpenMS`:
+
+```bash
+"$ISOMETATLAS_BUILD_ROOT/bin/isometatlas-api" \
   --data-dir work/api \
-  --engine-bin engine/target/release/imat-engine.exe \
-  --docker-bin docker \
-  --web-dir web/dist
+  --openms-root /path/to/openms
 ```
 
 Environment equivalents: `ISOMETATLAS_ADDR`, `ISOMETATLAS_DATA_DIR`,
-`ISOMETATLAS_ENGINE_BIN`, `ISOMETATLAS_DOCKER_BIN`, `ISOMETATLAS_WEB_DIR`.
+`ISOMETATLAS_BUILD_ROOT`, `ISOMETATLAS_ENGINE_BIN`, `ISOMETATLAS_DOCKER_BIN`,
+`ISOMETATLAS_OPENMS_ROOT`, `ISOMETATLAS_WEB_DIR`.
 
 ## API
 
@@ -51,6 +66,8 @@ GET  /api/jobs/{id}
 GET  /api/jobs/{id}/log
 POST /api/jobs/{id}/cancel
 GET  /api/jobs/{id}/artifacts
+GET  /api/jobs/{id}/tables
+GET  /api/jobs/{id}/table?path=...&offset=...&limit=...&filter_col=...&filter_value=...
 GET  /                     built Vue app (SPA fallback)
 ```
 
@@ -95,10 +112,80 @@ summaries as artifacts.
 }
 ```
 
-`work_root` is mounted at `/work`; `output_rel` is relative to it and must stay
-inside it. Each sample writes
+`work_root` is mounted at `/work` in Docker mode; `output_rel` is relative to
+it and must stay inside it. Each sample writes
 `<work_root>/<output_rel>/<polarity>/features/<normalized_id>.featureXML`.
 A `job-summary.json` records per-sample exit codes and timings.
+
+`image` is required in Docker mode. When the API runs with `--openms-root`,
+OpenMS TOPP tools are executed directly from that native environment and
+`image` is ignored. Native mode still uses `work_root` for input/output
+containment and writes the same artifacts; the job summary records
+`"mode": "native"`. See `packaging/macos/README.md` for the bundle layout and
+signing steps.
+
+### Job: isotope pairing
+
+```json
+{
+  "kind": "isotope_pairing",
+  "consensus": "work/full-c18/consensus/consensus-neg-002/neg.tsv",
+  "out_dir": "work/full-c18/isotope-pairing/api-neg-001",
+  "min_enrichment": 1.5,
+  "min_group_fraction": 0.2,
+  "max_label_shift": 20
+}
+```
+
+### Job: feature network
+
+```json
+{
+  "kind": "feature_network",
+  "consensus": "work/full-c18/consensus/consensus-neg-002/neg.tsv",
+  "adducts": "configs/relations/adducts-negative.csv",
+  "losses": "configs/relations/neutral-losses.csv",
+  "out_dir": "work/full-c18/feature-network/api-neg-001",
+  "mz_tol_ppm": 5,
+  "rt_tol_seconds": 3,
+  "isotope_max_shift": 3,
+  "min_shared_samples": 3,
+  "min_correlation": 0.75,
+  "strong_correlation": 0.9,
+  "recurrent_mz_tol_ppm": 5,
+  "recurrent_rt_gap_seconds": 6
+}
+```
+
+The output directory must be new or empty. Artifacts are `network-nodes.csv`,
+`network-edges.csv`, `network-components.csv`, `recurrent-ion-clusters.csv`
+and `network-summary.json`. Only strong, consistent isotope/adduct edges are
+used for de-duplication; strong ISF edges and recurrent-ion clusters remain
+context.
+
+### Job: MS2 mirror validation
+
+```json
+{
+  "kind": "ms2_mirror",
+  "pairs": "work/full-c18/isotope-pairing/neg-002/light-heavy-pairs.csv",
+  "consensus": "work/full-c18/consensus/consensus-neg-002/neg.tsv",
+  "assignments_dir": "work/full-c18/engine-batch-baseline-001/assignments",
+  "work_root": "work/full-c18",
+  "out_dir": "work/full-c18/ms2-mirror/api-neg-001",
+  "min_cosine": 0.5
+}
+```
+
+Both jobs require a new or empty output directory. Their artifacts are the
+CSV/JSON files listed in `engine/README.md`.
+
+### Evidence tables
+
+`/tables` lists CSV/TSV files under the job run directory. `/table` reads one
+page (limit 1–1000, default 100) with optional exact-value column filtering and
+returns `{columns, rows, total, offset, limit}`. Paths are resolved inside the
+job run directory; absolute paths and `..`/symlink escapes are rejected.
 
 ## Storage
 
@@ -116,14 +203,14 @@ deployments later.
 ## Cancellation
 
 A running job receives a context cancellation. Rust engine processes are killed
-directly. OpenMS containers are started with a deterministic `--name`; on
+directly. In native mode, OpenMS processes are killed through the same context.
+In Docker mode, OpenMS containers are started with a deterministic `--name`; on
 cancellation the API also runs `docker rm -f` for each container. A container
 that has already exited is ignored.
 
-## Boundaries
+## Scope
 
-- `POST /api/jobs` validates paths and required parameters, but this is a local
-  single-user API; it is not a hardened multi-tenant upload service.
+- `POST /api/jobs` validates paths and required parameters for local
+  single-user deployments.
 - Upload/registration, project/sample CRUD, SQLite/Postgres, retries and Parquet
   browsing are later milestones.
-- The API does not interpret compound identities or claim FDR.

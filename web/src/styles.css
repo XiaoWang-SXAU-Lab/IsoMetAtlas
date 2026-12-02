@@ -331,3 +331,89 @@ button {
 
 .brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .brand-icon { width: 64px; height: 64px; object-fit: contain; flex-shrink: 0; }
+
+.table-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.table-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 100%;
+  border: 1px solid #e0e7ee;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: #fbfcfd;
+  text-align: left;
+}
+
+.table-choice:hover,
+.table-choice.active {
+  border-color: #8fb5e8;
+  background: #f3f7fd;
+}
+
+.table-tools {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+
+.table-tools label {
+  margin: 0;
+}
+
+.table-tools input,
+.table-tools select {
+  min-width: 130px;
+}
+
+.table-wrap {
+  max-height: 420px;
+  overflow: auto;
+  border: 1px solid #e0e7ee;
+  border-radius: 9px;
+}
+
+table {
+  border-collapse: collapse;
+  min-width: 100%;
+  font-size: 12px;
+}
+
+th,
+td {
+  border-bottom: 1px solid #edf1f5;
+  padding: 7px 9px;
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+th {
+  position: sticky;
+  top: 0;
+  background: #f5f8fb;
+  color: #465362;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+tbody tr:hover {
+  background: #f8fafc;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+}

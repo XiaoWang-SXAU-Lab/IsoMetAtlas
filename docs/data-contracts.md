@@ -71,6 +71,19 @@ Role rules:
   slope/intercept with few anchors), flag it and fall back to identity rather
   than silently applying it.
 
+Path safety:
+
+- `polarity` and `normalized_id` are single path components: they must not
+  contain `/`, `\`, `:`, NUL, `.` or `..`.
+- `features_template` is relative to the features root and uses `/` separators;
+  backslashes, absolute paths, drive-qualified paths, UNC paths and `..`
+  components are rejected.
+- The expanded feature path must resolve inside the features root (including
+  through existing symlinks), and the final assignment/Parquet/summary paths
+  must resolve inside the run output root.
+- Two samples that map to the same output path (compared case-insensitively for
+  Windows) are rejected before any output is written.
+
 ## 3. OpenMS outputs
 
 | Artifact | Producer | Meaning |
@@ -145,10 +158,106 @@ Rules:
 - association happens **per sample, before feature filtering/normalization**;
 - one MS2 may have multiple candidate features, but only one `best_owner` per
   spectrum unless ties are explicitly marked ambiguous;
+- `ms2_assigned` counts scans with exactly one `best_owner`
+  (`unique + shared_best_owner`); `ambiguous` scans have no owner and are
+  counted separately, never in `ms2_assigned`;
+- `rt_tol_seconds = 0` means exact RT match; `mz_tol_ppm` must be finite and
+  greater than 0, and `rt_tol_seconds` must be finite and >= 0;
 - MS2-only spectra are retained, never silently dropped;
 - the same MS2 must not be counted twice as independent evidence.
 
-## 6. Run manifest
+## 6. Isotope and MS2 mirror evidence (prototype)
+
+`imat-engine isotope` reads an OpenMS `TextExporter` consensus TSV and writes:
+
+| Artifact | Content |
+|---|---|
+| `isotopes.csv` | one row per consensus feature with `chain_id`, `chain_start_index`, `isotope_index`, `parent_index`, `shift_n`, `charge_used`, mass/RT errors, intensity ratio, score, `cooccurrence_samples` and `relationship_evidence` (`coobserved`, `cross_group_only`, `no_cooccurrence`, `no_signal`, or `chain_start`) |
+| `light-heavy-pairs.csv` | C12/C13 candidates with `n_13c`, mass/RT errors, group fractions/medians/enrichment, rank, status, `evidence_class`, flags and light relationship provenance (`light_is_chain_start`, `light_relationship_evidence`, `light_cooccurrence_samples`) |
+| `light-heavy-pairs-clean.csv` | the `evidence_class=clean` subset |
+| `monoisotopic-features.csv` | chain-start features plus unresolved isotope children, with `monoisotopic_status`, `relationship_evidence`, chain length/child count, C12/C13 fractions and per-sample intensities |
+| `monoisotopic-samples.csv` | sample index/filename/group mapping used by the monoisotopic table |
+| `isotope-summary.json` | feature/chain/pair/monoisotopic counts, including `unresolved_light_candidates`, and the options used |
+
+`imat-engine ms2-mirror` joins a pair table to `best_owner` rows in the
+per-sample assignment tables and writes:
+
+| Column | Meaning |
+|---|---|
+| `pair_evidence_class` / `pair_status` / `pair_flags` | copied from the isotope pair table |
+| `pair_charge_used` | precursor charge hypothesis carried from the pair table |
+| `light_is_chain_start` / `light_relationship_evidence` / `light_cooccurrence_samples` | unresolved-light provenance carried into mirror output |
+| `ms2_status` | `supported`, `supported_ambiguous`, `supported_hypothesis_ambiguous`, `weak`, `rejected` or `no_ms2` |
+| `ms2_best_shift_charge` | fragment charge used for the best shifted match |
+| `ms2_best_cosine` / `ms2_best_unshifted_cosine` | cosine before/after applying the label shift |
+| `ms2_best_matched_fraction` | matched light fragments divided by the smaller spectrum peak count |
+| `ms2_best_delta` | shifted minus unshifted cosine |
+| `ms2_support_sample_pairs` / `ms2_sample_pairs` | sample pairs passing support / compared |
+| `ms2_light_sample` / `ms2_heavy_sample` | sample names for the best match |
+| `ms2_light_scan` / `ms2_heavy_scan` | mzML scan indices for the best match |
+| `ms2_light_peaks` / `ms2_heavy_peaks` | peaks retained per spectrum |
+
+Mirror runs also write `light-heavy-pairs-ms2-supported.csv`,
+`light-heavy-pairs-ms2-ambiguous.csv` and
+`light-heavy-pairs-ms2-hypothesis-ambiguous.csv` for review workflows; these
+are filtered views of the main table, not new evidence. `ms2-mirror-summary.json`
+records `pairs_with_ms2`, `scans_requested`, `scans_found`,
+`samples_without_assignments`, `ms2_files_missing` and
+`spectra_read_failures`, so missing input is distinguishable from a completed
+zero-cosine comparison.
+
+Rules:
+
+- `evidence_class=clean` is a conservative isotope-pair candidate class, not an
+  identity;
+- `ms2_status=supported` is orthogonal candidate evidence, not identity or FDR;
+- a completed comparison with zero shifted cosine is `rejected`, not `no_ms2`;
+  `no_ms2` means no valid light/heavy scan pair was available;
+- `supported_ambiguous` means more than one distinct heavy feature for the same
+  light feature passes the mirror thresholds; it must not be collapsed to one
+  owner;
+- `supported_hypothesis_ambiguous` means one heavy feature has multiple
+  supported `n_13c`/charge hypotheses; it is unresolved, not a distinct heavy;
+- `no_ms2` is an evidence gap, not a negative chemical result;
+- output directories are new or empty; a rerun uses a new directory.
+
+## 7. Feature-network evidence (prototype)
+
+`imat-engine feature-network` reads an OpenMS consensus TSV and relation
+dictionaries. Adduct files use `annotation,mass_offset,charge`; neutral-loss
+files use `annotation,mass`. The source dictionaries are
+`configs/relations/adducts-negative.csv`, `adducts-positive.csv` and
+`neutral-losses.csv`.
+
+It writes:
+
+| Artifact | Content |
+|---|---|
+| `network-nodes.csv` | one row per consensus feature: `feature_index`, `mz`, `rt_seconds`, `charge`, C12/C13 presence fractions, median intensity, isotope chain/parent fields, `component_id`, `component_size`, `representative`, `representative_reason`, recurrent-cluster fields |
+| `network-edges.csv` | relationship hypotheses: `from`, `to`, `kind` (`isotope`/`adduct`/`isf`/`recurrent`), `annotation`, m/z/RT errors, `correlation`, `shared_samples`, `cooccurrence_fraction`, `intensity_ratio`, `status` (`strong`/`candidate`/`unresolved`/`recurrent`), `core_edge`, `component_id` |
+| `network-components.csv` | de-duplication groups: `component_id`, `member_count`, `member_indices`, representative feature/mz/RT/reason, RT/m/z span, `edge_types` |
+| `recurrent-ion-clusters.csv` | same-m/z/different-RT clusters; `feature_indices` is a semicolon list and **must not** be treated as a molecule group |
+| `network-summary.json` | counts by kind/status, `core_edges`, `dedup_groups`, `dedup_features`, recurrent counts and exact options |
+
+Rules:
+
+- nodes are consensus features; `feature_index` is the consensus row index, not
+  a stable cross-run identifier;
+- `core_edge=true` means the edge was used for component construction;
+- components use only strong, consistent natural-isotope edges and strong
+  adduct edges satisfying all-pair neutral-mass compatibility, distinct adduct
+  roles and the RT span limit;
+- strong ISF edges are context only and never merge features;
+- recurrent-ion edges/clusters are flagged for de-duplication review but never
+  merged into a molecule component;
+- `network-components.csv` is the de-duplication table: one representative and
+  a member list per group;
+- a `strong` edge with `core_edge=false` failed a core consistency rule and must
+  remain context, not a molecule claim;
+- `status=candidate`/`unresolved` are hypotheses; `isolation of candidates is
+  not identity, FDR or library validation.
+
+## 8. Run manifest
 
 ```json
 {
@@ -165,7 +274,7 @@ Rules:
 }
 ```
 
-## 7. Immutability
+## 9. Immutability
 
 - A completed run directory is never overwritten.
 - Re-running with different parameters uses a new `run_id`.

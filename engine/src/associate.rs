@@ -1,7 +1,23 @@
+use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::features::Feature;
 use crate::mzml::Ms2Record;
+
+/// Validate association tolerances shared by the CLI, batch runner and tests.
+///
+/// The m/z tolerance must be a finite value greater than zero. The RT tolerance
+/// may be zero, which means exact RT match; negative or non-finite values are
+/// rejected.
+pub fn validate_tolerances(mz_tol_ppm: f64, rt_tol_seconds: f64) -> Result<()> {
+    if !mz_tol_ppm.is_finite() || mz_tol_ppm <= 0.0 {
+        bail!("mz_tol_ppm must be a finite value > 0 (got {mz_tol_ppm})");
+    }
+    if !rt_tol_seconds.is_finite() || rt_tol_seconds < 0.0 {
+        bail!("rt_tol_seconds must be a finite value >= 0 (got {rt_tol_seconds})");
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone)]
 pub struct AssociateOptions {
@@ -90,7 +106,9 @@ pub fn associate(
     ms2_with_selected_ion: usize,
     ms2_with_any_precursor: usize,
     opts: &AssociateOptions,
-) -> (Vec<AssignmentRow>, AssociateSummary) {
+) -> Result<(Vec<AssignmentRow>, AssociateSummary)> {
+    validate_tolerances(opts.mz_tol_ppm, opts.rt_tol_seconds)?;
+
     let mut sorted: Vec<usize> = (0..features.len()).collect();
     sorted.sort_by(|&a, &b| features[a].mz.total_cmp(&features[b].mz));
 
@@ -145,8 +163,16 @@ pub fn associate(
             if !opts.ignore_charge && charge_match == Some(false) {
                 continue;
             }
-            let score = (mz_error_ppm / opts.mz_tol_ppm).powi(2)
-                + (rt_error_seconds / opts.rt_tol_seconds).powi(2);
+            let mz_term = (mz_error_ppm / opts.mz_tol_ppm).powi(2);
+            // rt_tol_seconds == 0 means exact RT match. The RT filter above
+            // already excludes any non-zero RT error, so the RT penalty is 0
+            // instead of 0/0 = NaN.
+            let rt_term = if opts.rt_tol_seconds > 0.0 {
+                (rt_error_seconds / opts.rt_tol_seconds).powi(2)
+            } else {
+                0.0
+            };
+            let score = mz_term + rt_term;
             candidates.push(Candidate {
                 feature_index: i,
                 mz_error_ppm,
@@ -175,7 +201,6 @@ pub fn associate(
         }
 
         candidates.sort_by(|a, b| a.score.total_cmp(&b.score));
-        ms2_assigned += 1;
         let candidate_count = candidates.len();
         let best_score = candidates[0].score;
         let tie_count = candidates
@@ -183,12 +208,16 @@ pub fn associate(
             .filter(|c| (c.score - best_score).abs() <= 1e-9)
             .count();
 
+        // ms2_assigned means "exactly one best_owner", so ambiguous scans are
+        // counted separately and never inflate the assigned total.
         if candidate_count == 1 {
             unique += 1;
+            ms2_assigned += 1;
         } else if tie_count > 1 {
             ambiguous += 1;
         } else {
             shared_best_owner += 1;
+            ms2_assigned += 1;
         }
 
         for (rank0, candidate) in candidates.iter().enumerate() {
@@ -203,7 +232,14 @@ pub fn associate(
                     (false, "shared_non_owner")
                 }
             } else if rank == 1 {
-                (true, if candidate_count == 1 { "unique" } else { "shared_best_owner" })
+                (
+                    true,
+                    if candidate_count == 1 {
+                        "unique"
+                    } else {
+                        "shared_best_owner"
+                    },
+                )
             } else {
                 (false, "shared_non_owner")
             };
@@ -262,7 +298,7 @@ pub fn associate(
             "Charge mismatch is skipped when both precursor and feature charges are known, unless --ignore-charge is set.".to_string(),
         ],
     };
-    (rows, summary)
+    Ok((rows, summary))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -342,7 +378,7 @@ mod tests {
         let features = vec![feature("F1", 300.0, 100.0, 1)];
         let records = vec![ms2(1, 300.001, 101.0, Some(1))];
         let opts = AssociateOptions::default();
-        let (rows, s) = associate(&features, &records, 10, 1, 1, &opts);
+        let (rows, s) = associate(&features, &records, 10, 1, 1, &opts).unwrap();
         assert_eq!(s.unique, 1);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].assignment_quality, "unique");
@@ -355,17 +391,20 @@ mod tests {
             feature("F1", 300.0, 100.0, 0),
             feature("F2", 300.001, 101.0, 0),
         ];
-        let records = vec![
-            ms2(1, 300.0002, 100.2, None),
-            ms2(2, 500.0, 100.0, None),
-        ];
+        let records = vec![ms2(1, 300.0002, 100.2, None), ms2(2, 500.0, 100.0, None)];
         let opts = AssociateOptions::default();
-        let (rows, s) = associate(&features, &records, 10, 2, 2, &opts);
+        let (rows, s) = associate(&features, &records, 10, 2, 2, &opts).unwrap();
         assert_eq!(s.shared_best_owner, 1);
         assert_eq!(s.no_feature, 1);
         assert_eq!(rows.len(), 3); // two candidates + one no_feature
-        assert!(rows.iter().any(|r| r.assignment_quality == "shared_best_owner"));
-        assert!(rows.iter().any(|r| r.assignment_quality == "shared_non_owner"));
+        assert!(
+            rows.iter()
+                .any(|r| r.assignment_quality == "shared_best_owner")
+        );
+        assert!(
+            rows.iter()
+                .any(|r| r.assignment_quality == "shared_non_owner")
+        );
     }
 
     #[test]
@@ -376,10 +415,105 @@ mod tests {
         ];
         let records = vec![ms2(1, 300.0, 100.0, None)];
         let opts = AssociateOptions::default();
-        let (rows, s) = associate(&features, &records, 10, 1, 1, &opts);
+        let (rows, s) = associate(&features, &records, 10, 1, 1, &opts).unwrap();
         assert_eq!(s.ambiguous, 1);
+        assert_eq!(s.ms2_assigned, 0);
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().all(|r| r.assignment_quality == "ambiguous"));
         assert!(rows.iter().all(|r| !r.best_owner));
+    }
+
+    #[test]
+    fn zero_rt_tolerance_tie_is_finite_and_ambiguous() {
+        let features = vec![
+            feature("F1", 300.0, 100.0, 0),
+            feature("F2", 300.0, 100.0, 0),
+        ];
+        let records = vec![ms2(1, 300.0, 100.0, None)];
+        let opts = AssociateOptions {
+            rt_tol_seconds: 0.0,
+            ..AssociateOptions::default()
+        };
+        let (rows, s) = associate(&features, &records, 10, 1, 1, &opts).unwrap();
+        assert_eq!(s.ambiguous, 1);
+        assert_eq!(s.ms2_assigned, 0);
+        assert_eq!(s.unique, 0);
+        assert_eq!(s.shared_best_owner, 0);
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|r| !r.best_owner));
+        assert!(
+            rows.iter()
+                .all(|r| r.assignment_score.is_some_and(f64::is_finite))
+        );
+    }
+
+    #[test]
+    fn zero_rt_tolerance_requires_exact_rt() {
+        let features = vec![feature("F1", 300.0, 100.0001, 0)];
+        let records = vec![ms2(1, 300.0, 100.0, None)];
+        let opts = AssociateOptions {
+            rt_tol_seconds: 0.0,
+            ..AssociateOptions::default()
+        };
+        let (_, s) = associate(&features, &records, 10, 1, 1, &opts).unwrap();
+        assert_eq!(s.no_feature, 1);
+        assert_eq!(s.ms2_assigned, 0);
+    }
+
+    #[test]
+    fn only_best_does_not_change_scan_counts() {
+        let features = vec![
+            feature("F1", 300.0, 100.0, 0),
+            feature("F2", 300.0, 100.0, 0),
+        ];
+        let records = vec![ms2(1, 300.0, 100.0, None)];
+        let opts = AssociateOptions {
+            only_best: true,
+            ..AssociateOptions::default()
+        };
+        let (rows, s) = associate(&features, &records, 10, 1, 1, &opts).unwrap();
+        assert_eq!(s.ambiguous, 1);
+        assert_eq!(s.ms2_assigned, 0);
+        assert_eq!(rows.len(), 1);
+        assert!(!rows[0].best_owner);
+        assert_eq!(rows[0].candidate_count, 2);
+    }
+
+    #[test]
+    fn invalid_tolerances_are_rejected() {
+        for (mz, rt) in [
+            (0.0, 30.0),
+            (-1.0, 30.0),
+            (f64::NAN, 30.0),
+            (f64::INFINITY, 30.0),
+            (10.0, -1.0),
+            (10.0, f64::NAN),
+            (10.0, f64::INFINITY),
+        ] {
+            assert!(
+                validate_tolerances(mz, rt).is_err(),
+                "expected rejection for mz={mz}, rt={rt}"
+            );
+        }
+        assert!(validate_tolerances(10.0, 0.0).is_ok());
+    }
+
+    #[test]
+    fn summary_counts_partition_ms2_scans() {
+        let features = vec![
+            feature("F1", 300.0, 100.0, 0),
+            feature("F2", 300.0, 100.0, 0),
+        ];
+        let records = vec![
+            ms2(1, 300.0, 100.0, None), // ambiguous
+            ms2(2, 500.0, 100.0, None), // no_feature
+        ];
+        let opts = AssociateOptions::default();
+        let (_, s) = associate(&features, &records, 10, 2, 1, &opts).unwrap();
+        assert_eq!(
+            s.ms2_count,
+            s.ms2_assigned + s.ambiguous + s.no_feature + s.no_precursor
+        );
+        assert_eq!(s.ms2_assigned, s.unique + s.shared_best_owner);
     }
 }

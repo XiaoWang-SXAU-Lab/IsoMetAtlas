@@ -47,3 +47,10 @@ __pycache__/
 *.key
 .env.*
 !.env.example
+
+# macOS packaging downloads/build outputs
+/packaging/macos/build/
+
+# Report input tables and relation dictionaries are small, reproducible source artifacts
+!/docs/isotope-report/figdata/*.csv
+!/configs/relations/*.csv

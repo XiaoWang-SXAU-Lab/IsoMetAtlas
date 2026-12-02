@@ -23,12 +23,33 @@ pub struct Feature {
 pub fn read_featurexml(path: &Path) -> Result<Vec<Feature>> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading featureXML {}", path.display()))?;
-    let doc = roxmltree::Document::parse(&text)
-        .with_context(|| format!("parsing featureXML {}", path.display()))?;
+    parse_featurexml(&text).with_context(|| format!("parsing featureXML {}", path.display()))
+}
+
+fn parse_featurexml(text: &str) -> Result<Vec<Feature>> {
+    let doc = roxmltree::Document::parse(text)?;
+
+    // OpenMS writes <featureMap><featureList><feature .../></featureList>.
+    // A subordinate feature nested inside a top-level feature is part of that
+    // feature, not an independent feature row, so only direct children of the
+    // featureList are accepted.
+    let root = doc.root_element();
+    let feature_list = if root.tag_name().name() == "featureMap" {
+        root.children()
+            .find(|n| n.is_element() && n.tag_name().name() == "featureList")
+    } else if root.tag_name().name() == "featureList" {
+        Some(root)
+    } else {
+        None
+    };
 
     let mut out = Vec::new();
-    for node in doc
-        .descendants()
+    let Some(feature_list) = feature_list else {
+        return Ok(out);
+    };
+
+    for node in feature_list
+        .children()
         .filter(|n| n.is_element() && n.tag_name().name() == "feature")
     {
         let id = node.attribute("id").unwrap_or("").to_string();
@@ -68,4 +89,54 @@ pub fn read_featurexml(path: &Path) -> Result<Vec<Feature>> {
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const XML: &str = r#"<featureMap>
+      <featureList>
+        <feature id="parent">
+          <position dim="0">100</position>
+          <position dim="1">300</position>
+          <intensity>10</intensity>
+          <charge>1</charge>
+          <subordinate>
+            <feature id="child">
+              <position dim="0">101</position>
+              <position dim="1">301</position>
+            </feature>
+          </subordinate>
+        </feature>
+        <feature id="top2">
+          <position dim="0">200</position>
+          <position dim="1">400</position>
+        </feature>
+      </featureList>
+    </featureMap>"#;
+
+    #[test]
+    fn ignores_subordinate_features() {
+        let features = parse_featurexml(XML).unwrap();
+        let ids: Vec<&str> = features.iter().map(|f| f.id.as_str()).collect();
+        assert_eq!(ids, ["parent", "top2"]);
+        assert_eq!(features[0].mz, 300.0);
+        assert_eq!(features[0].rt_seconds, 100.0);
+    }
+
+    #[test]
+    fn accepts_bare_feature_list() {
+        let features = parse_featurexml(
+            r#"<featureList><feature id="a"><position dim="0">1</position><position dim="1">2</position></feature></featureList>"#,
+        )
+        .unwrap();
+        assert_eq!(features.len(), 1);
+    }
+
+    #[test]
+    fn rejects_unknown_root_without_features() {
+        let features = parse_featurexml("<other><feature id='x'/></other>").unwrap();
+        assert!(features.is_empty());
+    }
 }

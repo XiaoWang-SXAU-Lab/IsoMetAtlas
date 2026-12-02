@@ -28,6 +28,14 @@ export const api = {
   cancelJob: (id) =>
     request(`/api/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
   artifacts: (id) => request(`/api/jobs/${encodeURIComponent(id)}/artifacts`),
+  tables: (id) => request(`/api/jobs/${encodeURIComponent(id)}/tables`),
+  table: (id, params) => {
+    const query = new URLSearchParams()
+    Object.entries(params || {}).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') query.set(key, value)
+    })
+    return request(`/api/jobs/${encodeURIComponent(id)}/table?${query.toString()}`)
+  },
   log: (id) => request(`/api/jobs/${encodeURIComponent(id)}/log`),
   logUrl: (id) => `${base}/api/jobs/${encodeURIComponent(id)}/log`,
 }

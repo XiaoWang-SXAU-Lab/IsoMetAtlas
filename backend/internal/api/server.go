@@ -26,6 +26,8 @@ func New(manager *jobs.Manager, webDir string) http.Handler {
 	mux.HandleFunc("GET /api/jobs/{id}/log", s.getLog)
 	mux.HandleFunc("POST /api/jobs/{id}/cancel", s.cancelJob)
 	mux.HandleFunc("GET /api/jobs/{id}/artifacts", s.listArtifacts)
+	mux.HandleFunc("GET /api/jobs/{id}/tables", s.listTables)
+	mux.HandleFunc("GET /api/jobs/{id}/table", s.getTable)
 	mux.Handle("/", s.staticHandler())
 	return cors(mux)
 }
