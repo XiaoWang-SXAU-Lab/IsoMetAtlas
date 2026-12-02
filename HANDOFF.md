@@ -4,12 +4,12 @@
 
 项目：IsoMetAtlas。目标是**助攻同位素标记法代谢物建库**，以轻/重同位素（例如 ¹²C/¹³C）证据及逐样本 MS1–MS2 关联构建可审计的谱库工作流。
 
-源码仓库：<https://github.com/XiaoWang-SXAU-Lab/IsoMetAtlas>；默认分支 `main`；发布基线 `v0.1.0` 为源码开发预发布。当前工作树包含审查修复、原生 OpenMS、macOS 打包、同位素/MS2 原型和 feature-network 后端；已整理到 `feature-network-handoff-20261202` 分支，基于 `main` 的 `95354e3`，准备推送。**尚未发布新版本**。
+源码仓库：<https://github.com/XiaoWang-SXAU-Lab/IsoMetAtlas>；默认分支 `main`；发布基线 `v0.1.0` 为源码开发预发布。当前工作树包含审查修复、原生 OpenMS、macOS 打包、同位素/MS2 原型和 feature-network 后端；已推送到 `feature-network-handoff-20261202` 分支（基于 `main` 的 `95354e3`，交接提交 `41ee717`）。**尚未合并到 `main`，也尚未发布新版本**。
 
 ## 接手顺序
 
 1. 先检查 `git status`；保留工作树修改，不要 reset/clean。交接分支为
-   `feature-network-handoff-20261202`；合并前先复核分支 diff。
+   `feature-network-handoff-20261202`（已推送）；合并前先复核分支 diff。
 2. 阅读 README、BUILDING、docs/data-contracts.md、docs/scientific-boundaries.md。
 3. 阅读 `docs/claude-fix-report-20261201.md`（逐项修复证据）和 `docs/isotope-pairing-prototype-20261201.md`。
 4. 在任何新改动前先跑本文件的验证命令；不要把历史 Mac 结果当作 Windows 本机结果。
