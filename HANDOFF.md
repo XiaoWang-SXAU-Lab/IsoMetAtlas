@@ -2,7 +2,7 @@
 
 ## 2026-12-04 交接摘要（最新，先读这一节）
 
-- 分支：`feature-network-handoff-20261202`；**工作树有未提交改动，尚未 commit/push**。
+- 分支：`feature-network-handoff-20261202`；2026-12-04 改动已提交并推送到 origin（`7b54ba9`）。工作树干净。
 - 本机完成：
   - Go `resolveTablePath` 修复 symlinked run root 误判 + 回归测试。
   - `imat-engine ms2-mirror --fragment-shifts`：逐碎片 ¹³C 数（1..=n_13c）、`--min-labeled-fragments` 门槛、审计列 `ms2_best_shift_mode` / `ms2_best_labeled_fragments` / `ms2_best_label_shifts`；默认行为不变。
@@ -10,10 +10,10 @@
   - full-C18 neg/pos mirror：precursor + fragment 0.5/0.7/0.8/0.85 + 随机 heavy 诱饵；0.85 时 364/314 个 supported 变体，诱饵 0/437、0/305。
   - 技术报告：`02_Demo_test/IsoMetAtlas-demo/report/2026-12-04-openms-vs-tidymass-13c-soybean.html`（单文件交互 HTML，8 图；**不纳入 Git**，随 demo 目录拷贝/同步）。
 - 本机验证：Rust **54 tests pass** + release build；Go `test` / `vet` / `-race` pass；Python **23 tests pass**；web 未跑（Node 26.14.0 已安装，但 web build 未验证）。
-- 未提交改动：
+- 本次提交（`7b54ba9`，已 push）：
   - 修改：`HANDOFF.md`、`NEWS.md`、`backend/internal/api/tables.go`、`backend/internal/api/tables_test.go`、`docs/isotope-pairing-prototype-20261201.md`、`docs/roadmap.md`、`engine/src/main.rs`、`engine/src/ms2_mirror.rs`
-  - 新增：`docs/ms2-fragment-shifts-20261204.md`、`docs/reports/2026-12-04-openms-vs-tidymass-13c-soybean.html`
-- **同步风险**：Synology Drive Client 与 NAS（192.168.188.126:6690）的数据通道仍报 `Failed to establish a new channel (-2)`；工作树、demo 输出和报告目前只在这台 Mac。若回家用另一台机器接续，必须先 commit+push（或修复同步 / 用 SMB 拷贝），否则看不到本日成果。
+  - 新增：`docs/ms2-fragment-shifts-20261204.md`
+- **同步风险**：代码/文档已 push；但 `02_Demo_test/IsoMetAtlas-demo/`（59 个 mzML、20 个 mirror run、报告 HTML）不在 Git，且 Synology Drive Client 与 NAS（192.168.188.126:6690）的数据通道仍报 `Failed to establish a new channel (-2)`。回家后先 `git pull` 拿代码/文档；demo 输出和报告需 SMB/同步拷贝，或在本机重跑。
 - 本机环境（不在仓库内）：Colima 0.10.3 + Docker 29.10.1 + Rosetta；本地 wrapper 镜像 `imat-trfp2:2.0.0`（Dockerfile 在 demo 目录）；Node 26.14.0；macOS 构建根 `~/Library/Caches/IsoMetAtlas-build/macos-arm64`。
 - 接手顺序：先读本节，再读「2026-12-04 家中 macOS 接续」和 `docs/ms2-fragment-shifts-20261204.md`。
 
