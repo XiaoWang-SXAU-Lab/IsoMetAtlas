@@ -141,6 +141,10 @@ func resolveTablePath(root, requested string) (string, error) {
 	if strings.ContainsRune(requested, 0) {
 		return "", fmt.Errorf("table path contains NUL")
 	}
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", fmt.Errorf("resolve run directory symlinks: %w", err)
+	}
 	var path string
 	if filepath.IsAbs(requested) {
 		path = requested

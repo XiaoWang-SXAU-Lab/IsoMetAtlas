@@ -3,6 +3,7 @@ package api
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -60,6 +61,24 @@ func TestResolveTablePathContainment(t *testing.T) {
 	writeTable(t, nonTable, "{}")
 	if _, err := resolveTablePath(root, "summary.json"); err == nil {
 		t.Fatal("expected non-table extension error")
+	}
+}
+
+func TestResolveTablePathSymlinkedRoot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks requires elevated privileges on Windows")
+	}
+	realRoot := t.TempDir()
+	writeTable(t, filepath.Join(realRoot, "pairs.csv"), "a,b\n1,2\n")
+	linkRoot := filepath.Join(t.TempDir(), "run-link")
+	if err := os.Symlink(realRoot, linkRoot); err != nil {
+		t.Skipf("cannot create symlink: %v", err)
+	}
+	if _, err := resolveTablePath(linkRoot, "pairs.csv"); err != nil {
+		t.Fatalf("symlinked root rejected: %v", err)
+	}
+	if _, err := resolveTablePath(linkRoot, "../outside.csv"); err == nil {
+		t.Fatal("expected path escape error through symlinked root")
 	}
 }
 

@@ -192,6 +192,13 @@ pub struct MirrorOptions {
     pub max_light_samples: usize,
     pub max_heavy_samples: usize,
     pub top_peaks: usize,
+    /// Search a per-fragment label-count hypothesis in addition to the
+    /// precursor shift. Each light fragment may shift by any 1..=n_13c labels;
+    /// unshifted fragments do not count as labeling evidence.
+    pub fragment_shifts: bool,
+    /// Minimum matched fragments carrying at least one label before a
+    /// fragment-shift comparison can support a pair.
+    pub min_labeled_fragments: usize,
 }
 
 impl Default for MirrorOptions {
@@ -206,6 +213,8 @@ impl Default for MirrorOptions {
             max_light_samples: 3,
             max_heavy_samples: 3,
             top_peaks: 100,
+            fragment_shifts: false,
+            min_labeled_fragments: 3,
         }
     }
 }
@@ -228,6 +237,12 @@ pub struct MirrorRow {
     pub light_cooccurrence_samples: usize,
     pub ms2_status: String,
     pub ms2_best_shift_charge: Option<i32>,
+    /// `precursor` (single n_13c shift) or `fragment` (per-fragment label count).
+    pub ms2_best_shift_mode: Option<String>,
+    /// Matched fragments carrying at least one label; only set in fragment mode.
+    pub ms2_best_labeled_fragments: Option<usize>,
+    /// Compact histogram of matched label counts, e.g. `3:2;7:1`.
+    pub ms2_best_label_shifts: Option<String>,
     pub ms2_best_cosine: Option<f64>,
     pub ms2_best_unshifted_cosine: Option<f64>,
     pub ms2_best_matched_fraction: Option<f64>,
@@ -271,6 +286,9 @@ pub struct MirrorSummary {
     pub scans_found: usize,
     pub ms2_files_missing: usize,
     pub spectra_read_failures: usize,
+    pub fragment_shift_mode: bool,
+    pub min_labeled_fragments: usize,
+    pub fragment_shift_supported: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -381,6 +399,9 @@ pub fn run(
             light_cooccurrence_samples: item.input.light_cooccurrence_samples,
             ms2_status: result.status,
             ms2_best_shift_charge: result.best_shift_charge,
+            ms2_best_shift_mode: result.best_shift_mode,
+            ms2_best_labeled_fragments: result.best_labeled_fragments,
+            ms2_best_label_shifts: result.best_label_shifts,
             ms2_best_cosine: result.best_cosine,
             ms2_best_unshifted_cosine: result.best_unshifted_cosine,
             ms2_best_matched_fraction: result.best_matched_fraction,
@@ -452,6 +473,13 @@ pub fn run(
         .iter()
         .filter(|row| row.pair_evidence_class == "clean" && row.ms2_status == "no_ms2")
         .count();
+    let fragment_shift_supported = rows
+        .iter()
+        .filter(|row| {
+            row.ms2_best_shift_mode.as_deref() == Some("fragment")
+                && row.ms2_status.starts_with("supported")
+        })
+        .count();
 
     let mut writer = Writer::from_path(out_dir.join("light-heavy-pairs-with-ms2.csv"))?;
     for row in &rows {
@@ -505,6 +533,9 @@ pub fn run(
         scans_found: spectra_loaded,
         ms2_files_missing: files_missing,
         spectra_read_failures: read_failures,
+        fragment_shift_mode: opts.fragment_shifts,
+        min_labeled_fragments: opts.min_labeled_fragments,
+        fragment_shift_supported,
     };
     let file = std::fs::File::create(out_dir.join("ms2-mirror-summary.json"))?;
     serde_json::to_writer_pretty(file, &summary)?;
@@ -796,6 +827,9 @@ struct BestMatch {
     unshifted_cosine: f64,
     matched_fraction: f64,
     shift_charge: i32,
+    shift_mode: String,
+    labeled_fragments: usize,
+    label_shifts: Vec<(usize, usize)>,
     delta: f64,
     light_sample: String,
     heavy_sample: String,
@@ -805,10 +839,22 @@ struct BestMatch {
     heavy_peaks: usize,
 }
 
+#[derive(Debug, Clone, Default)]
+struct FragmentShiftCosine {
+    cosine: f64,
+    matched_fraction: f64,
+    labeled_fragments: usize,
+    /// Matched label counts (k > 0), sorted by k.
+    label_shifts: Vec<(usize, usize)>,
+}
+
 #[derive(Debug, Default)]
 struct PairMirrorResult {
     status: String,
     best_shift_charge: Option<i32>,
+    best_shift_mode: Option<String>,
+    best_labeled_fragments: Option<usize>,
+    best_label_shifts: Option<String>,
     best_cosine: Option<f64>,
     best_unshifted_cosine: Option<f64>,
     best_matched_fraction: Option<f64>,
@@ -821,6 +867,118 @@ struct PairMirrorResult {
     heavy_scan: Option<usize>,
     light_peaks: usize,
     heavy_peaks: usize,
+}
+
+fn record_match(
+    candidate: BestMatch,
+    passes: bool,
+    best_overall: &mut Option<BestMatch>,
+    best_passing: &mut Option<BestMatch>,
+) {
+    // Keep the best comparison even when every cosine is exactly zero: a
+    // completed comparison is not "no MS2".
+    if best_overall
+        .as_ref()
+        .is_none_or(|best| candidate.cosine > best.cosine)
+    {
+        *best_overall = Some(candidate.clone());
+    }
+    if passes
+        && best_passing
+            .as_ref()
+            .is_none_or(|best| candidate.cosine > best.cosine)
+    {
+        *best_passing = Some(candidate);
+    }
+}
+
+/// Compare a light spectrum with a heavy spectrum allowing every light fragment
+/// its own 13C count in `1..=max_label_shift`. Unshifted fragments do not count
+/// as labeling evidence, so an identical unlabeled spectrum scores zero. The
+/// greedy match prefers the most intense unused heavy peak inside the current
+/// tolerance window; a heavy peak can be used only once.
+fn fragment_shift_cosine(
+    light: &[(f64, f64)],
+    heavy: &[(f64, f64)],
+    max_label_shift: usize,
+    charge: i32,
+    peak_tol_ppm: f64,
+) -> FragmentShiftCosine {
+    if light.len() < 3 || heavy.len() < 3 || charge <= 0 {
+        return FragmentShiftCosine::default();
+    }
+    let light_norm = light.iter().map(|(_, i)| i).sum::<f64>().sqrt();
+    let heavy_norm = heavy.iter().map(|(_, i)| i).sum::<f64>().sqrt();
+    if light_norm == 0.0 || heavy_norm == 0.0 {
+        return FragmentShiftCosine::default();
+    }
+    let heavy_mz: Vec<f64> = heavy.iter().map(|(mz, _)| *mz).collect();
+    let mut used = vec![false; heavy.len()];
+    // Strong light fragments claim their heavy partners first so weak noise
+    // peaks cannot consume a real match. Ties fall back to m/z for determinism.
+    let mut order: Vec<usize> = (0..light.len()).collect();
+    order.sort_by(|&a, &b| {
+        light[b]
+            .1
+            .total_cmp(&light[a].1)
+            .then_with(|| light[a].0.total_cmp(&light[b].0))
+    });
+    let mut dot = 0.0;
+    let mut matched = 0usize;
+    let mut labeled_fragments = 0usize;
+    let mut label_counts: HashMap<usize, usize> = HashMap::new();
+    for index in order {
+        let (mz, intensity) = light[index];
+        // (label count, heavy index, absolute ppm error, intensity)
+        let mut best: Option<(usize, usize, f64, f64)> = None;
+        for labels in 1..=max_label_shift {
+            let shift = labels as f64 * CARBON13_MASS_SHIFT / charge as f64;
+            let target = mz + shift;
+            let tol = target * peak_tol_ppm * 1e-6;
+            let start = heavy_mz.partition_point(|&x| x < target - tol);
+            let end = heavy_mz.partition_point(|&x| x <= target + tol);
+            for heavy_index in start..end {
+                if used[heavy_index] {
+                    continue;
+                }
+                let candidate_intensity = heavy[heavy_index].1;
+                let abs_ppm = (heavy[heavy_index].0 - target).abs() / target * 1e6;
+                let better = match best {
+                    None => true,
+                    Some((_, _, best_ppm, best_intensity)) => {
+                        candidate_intensity > best_intensity
+                            || (candidate_intensity == best_intensity && abs_ppm < best_ppm)
+                    }
+                };
+                if better {
+                    best = Some((labels, heavy_index, abs_ppm, candidate_intensity));
+                }
+            }
+        }
+        if let Some((labels, heavy_index, _, heavy_intensity)) = best {
+            used[heavy_index] = true;
+            dot += intensity.sqrt() * heavy_intensity.sqrt();
+            matched += 1;
+            labeled_fragments += 1;
+            *label_counts.entry(labels).or_default() += 1;
+        }
+    }
+    let mut label_shifts: Vec<(usize, usize)> = label_counts.into_iter().collect();
+    label_shifts.sort_by_key(|(labels, _)| *labels);
+    FragmentShiftCosine {
+        cosine: dot / (light_norm * heavy_norm),
+        matched_fraction: matched as f64 / light.len().min(heavy.len()) as f64,
+        labeled_fragments,
+        label_shifts,
+    }
+}
+
+fn format_label_shifts(shifts: &[(usize, usize)]) -> String {
+    shifts
+        .iter()
+        .map(|(labels, count)| format!("{labels}:{count}"))
+        .collect::<Vec<_>>()
+        .join(";")
 }
 
 fn compare_pair(
@@ -864,18 +1022,20 @@ fn compare_pair(
                     compared = true;
 
                     let unshifted = cosine(light_peaks, heavy_peaks, 0.0, opts.peak_tol_ppm);
-                    // Evaluate each charge independently. A high-cosine charge
-                    // that fails matched fraction must not hide another charge
-                    // that passes both thresholds.
-                    for charge in 1..=3 {
-                        let shift = item.input.n_13c as f64 * CARBON13_MASS_SHIFT / charge as f64;
-                        let (cosine, matched) =
-                            cosine(light_peaks, heavy_peaks, shift, opts.peak_tol_ppm);
-                        let candidate = BestMatch {
+                    let make_match =
+                        |cosine: f64,
+                         matched: f64,
+                         charge: i32,
+                         mode: &str,
+                         labeled_fragments: usize,
+                         label_shifts: &[(usize, usize)]| BestMatch {
                             cosine,
                             unshifted_cosine: unshifted.0,
                             matched_fraction: matched,
                             shift_charge: charge,
+                            shift_mode: mode.to_string(),
+                            labeled_fragments,
+                            label_shifts: label_shifts.to_vec(),
                             delta: cosine - unshifted.0,
                             light_sample: light_side.sample_name.clone(),
                             heavy_sample: heavy_side.sample_name.clone(),
@@ -884,22 +1044,48 @@ fn compare_pair(
                             light_peaks: light_peaks.len(),
                             heavy_peaks: heavy_peaks.len(),
                         };
-                        // Keep the best comparison even when every cosine is
-                        // exactly zero: a completed comparison is not "no MS2".
-                        if best_overall
-                            .as_ref()
-                            .is_none_or(|best| candidate.cosine > best.cosine)
-                        {
-                            best_overall = Some(candidate.clone());
-                        }
-                        if cosine >= opts.min_cosine && matched >= opts.min_matched_fraction {
-                            this_sample_passing = true;
-                            if best_passing
-                                .as_ref()
-                                .is_none_or(|best| candidate.cosine > best.cosine)
-                            {
-                                best_passing = Some(candidate);
-                            }
+                    // Evaluate each charge independently. A high-cosine charge
+                    // that fails matched fraction must not hide another charge
+                    // that passes both thresholds.
+                    for charge in 1..=3 {
+                        let shift = item.input.n_13c as f64 * CARBON13_MASS_SHIFT / charge as f64;
+                        let (cosine, matched) =
+                            cosine(light_peaks, heavy_peaks, shift, opts.peak_tol_ppm);
+                        let precursor_pass =
+                            cosine >= opts.min_cosine && matched >= opts.min_matched_fraction;
+                        record_match(
+                            make_match(cosine, matched, charge, "precursor", 0, &[]),
+                            precursor_pass,
+                            &mut best_overall,
+                            &mut best_passing,
+                        );
+                        this_sample_passing |= precursor_pass;
+
+                        if opts.fragment_shifts {
+                            let fragment = fragment_shift_cosine(
+                                light_peaks,
+                                heavy_peaks,
+                                item.input.n_13c,
+                                charge,
+                                opts.peak_tol_ppm,
+                            );
+                            let fragment_pass = fragment.cosine >= opts.min_cosine
+                                && fragment.matched_fraction >= opts.min_matched_fraction
+                                && fragment.labeled_fragments >= opts.min_labeled_fragments;
+                            record_match(
+                                make_match(
+                                    fragment.cosine,
+                                    fragment.matched_fraction,
+                                    charge,
+                                    "fragment",
+                                    fragment.labeled_fragments,
+                                    &fragment.label_shifts,
+                                ),
+                                fragment_pass,
+                                &mut best_overall,
+                                &mut best_passing,
+                            );
+                            this_sample_passing |= fragment_pass;
                         }
                     }
                 }
@@ -918,6 +1104,11 @@ fn compare_pair(
     let chosen = best_passing.as_ref().or(best_overall.as_ref());
     if let Some(best) = chosen {
         result.best_shift_charge = Some(best.shift_charge);
+        result.best_shift_mode = Some(best.shift_mode.clone());
+        if best.shift_mode == "fragment" {
+            result.best_labeled_fragments = Some(best.labeled_fragments);
+            result.best_label_shifts = Some(format_label_shifts(&best.label_shifts));
+        }
         result.best_cosine = Some(best.cosine);
         result.best_unshifted_cosine = Some(best.unshifted_cosine);
         result.best_matched_fraction = Some(best.matched_fraction);
@@ -1002,6 +1193,95 @@ mod tests {
         assert_eq!(frac, 1.0);
         let (unshifted, _) = cosine(&light, &heavy, 0.0, 20.0);
         assert!(unshifted < 0.1, "unshifted={unshifted}");
+    }
+
+    #[test]
+    fn fragment_shift_cosine_matches_partial_labeling() {
+        let delta = CARBON13_MASS_SHIFT;
+        let light = vec![(100.0, 100.0), (200.0, 50.0), (300.0, 20.0), (400.0, 10.0)];
+        let heavy = vec![
+            (100.0 + delta, 100.0),
+            (200.0 + 3.0 * delta, 50.0),
+            (300.0 + 7.0 * delta, 20.0),
+            (400.0 + 7.0 * delta, 10.0),
+        ];
+        let result = fragment_shift_cosine(&light, &heavy, 10, 1, 20.0);
+        assert!(result.cosine > 0.99, "cos={}", result.cosine);
+        assert_eq!(result.matched_fraction, 1.0);
+        assert_eq!(result.labeled_fragments, 4);
+        assert_eq!(result.label_shifts, vec![(1, 1), (3, 1), (7, 2)]);
+        let (precursor, _) = cosine(&light, &heavy, 10.0 * delta, 20.0);
+        assert!(precursor < 0.5, "precursor={precursor}");
+    }
+
+    #[test]
+    fn fragment_shift_does_not_reuse_heavy_peaks() {
+        let delta = CARBON13_MASS_SHIFT;
+        let light = vec![(100.0, 100.0), (100.0 + 6.0 * delta, 50.0), (500.0, 10.0)];
+        let heavy = vec![
+            (100.0 + 6.0 * delta, 100.0),
+            (700.0, 1.0),
+            (800.0, 1.0),
+        ];
+        let result = fragment_shift_cosine(&light, &heavy, 10, 1, 20.0);
+        assert_eq!(result.labeled_fragments, 1);
+        assert!((result.matched_fraction - 1.0 / 3.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn fragment_shift_without_labels_is_not_support() {
+        let light = vec![(100.0, 100.0), (200.0, 50.0), (300.0, 20.0)];
+        let heavy = light.clone();
+        let item = PairWork {
+            input: pair_input(),
+            light: vec![side(0, vec![10])],
+            heavy: vec![side(1, vec![20])],
+        };
+        let mut spectra: SpectrumCache = HashMap::new();
+        spectra.insert(0, HashMap::from([(10, light)]));
+        spectra.insert(1, HashMap::from([(20, heavy)]));
+        let mut opts = MirrorOptions::default();
+        opts.fragment_shifts = true;
+        opts.min_labeled_fragments = 1;
+        let result = compare_pair(&item, &spectra, &opts);
+        assert_eq!(result.status, "rejected");
+        assert_eq!(result.best_cosine, Some(0.0));
+        assert_eq!(result.best_labeled_fragments, None);
+    }
+
+    #[test]
+    fn fragment_shift_mode_supports_partial_labeled_pair() {
+        let delta = CARBON13_MASS_SHIFT;
+        let light = vec![(100.0, 100.0), (200.0, 50.0), (300.0, 20.0), (400.0, 10.0)];
+        let heavy = vec![
+            (100.0 + delta, 100.0),
+            (200.0 + 2.0 * delta, 50.0),
+            (300.0 + 3.0 * delta, 20.0),
+            (400.0 + 5.0 * delta, 10.0),
+        ];
+        let item = PairWork {
+            input: pair_input(),
+            light: vec![side(0, vec![10])],
+            heavy: vec![side(1, vec![20])],
+        };
+        let mut spectra: SpectrumCache = HashMap::new();
+        spectra.insert(0, HashMap::from([(10, light)]));
+        spectra.insert(1, HashMap::from([(20, heavy)]));
+        let mut legacy = MirrorOptions::default();
+        legacy.min_cosine = 0.5;
+        let legacy_result = compare_pair(&item, &spectra, &legacy);
+        assert_ne!(legacy_result.status, "supported");
+        let mut opts = MirrorOptions::default();
+        opts.fragment_shifts = true;
+        opts.min_labeled_fragments = 3;
+        let result = compare_pair(&item, &spectra, &opts);
+        assert_eq!(result.status, "supported");
+        assert_eq!(result.best_shift_mode.as_deref(), Some("fragment"));
+        assert_eq!(result.best_labeled_fragments, Some(4));
+        assert_eq!(
+            result.best_label_shifts.as_deref(),
+            Some("1:1;2:1;3:1;5:1")
+        );
     }
 
     #[test]
@@ -1209,6 +1489,9 @@ mod tests {
             light_cooccurrence_samples: 0,
             ms2_status: status.to_string(),
             ms2_best_shift_charge: Some(1),
+            ms2_best_shift_mode: Some("precursor".to_string()),
+            ms2_best_labeled_fragments: None,
+            ms2_best_label_shifts: None,
             ms2_best_cosine: Some(0.8),
             ms2_best_unshifted_cosine: Some(0.0),
             ms2_best_matched_fraction: Some(0.5),

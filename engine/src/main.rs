@@ -227,6 +227,14 @@ struct Ms2MirrorArgs {
     /// Top fragment peaks retained per MS2 spectrum.
     #[arg(long, default_value_t = 100)]
     top_peaks: usize,
+    /// Also search per-fragment 13C label counts (1..=n_13c) instead of only
+    /// applying the precursor shift to every fragment.
+    #[arg(long, default_value_t = false)]
+    fragment_shifts: bool,
+    /// Minimum matched fragments with at least one label before a
+    /// fragment-shift comparison can support a pair.
+    #[arg(long, default_value_t = 3)]
+    min_labeled_fragments: usize,
 }
 
 fn run_ms2_mirror(args: Ms2MirrorArgs) -> Result<()> {
@@ -256,6 +264,9 @@ fn run_ms2_mirror(args: Ms2MirrorArgs) -> Result<()> {
     {
         anyhow::bail!("scan/sample limits must be >= 1 and top_peaks >= 3");
     }
+    if args.fragment_shifts && args.min_labeled_fragments == 0 {
+        anyhow::bail!("min_labeled_fragments must be >= 1 when fragment_shifts is enabled");
+    }
     let opts = MirrorOptions {
         mz_tol_ppm: args.mz_tol_ppm,
         rt_tol_seconds: args.rt_tol_seconds,
@@ -266,6 +277,8 @@ fn run_ms2_mirror(args: Ms2MirrorArgs) -> Result<()> {
         max_light_samples: args.max_light_samples,
         max_heavy_samples: args.max_heavy_samples,
         top_peaks: args.top_peaks,
+        fragment_shifts: args.fragment_shifts,
+        min_labeled_fragments: args.min_labeled_fragments,
     };
     let summary = ms2_mirror::run(
         &args.pairs,

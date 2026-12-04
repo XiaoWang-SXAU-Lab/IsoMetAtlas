@@ -189,8 +189,9 @@ Acceptance criteria:
       (`docs/feature-network-20261202.md`); ISF and recurrent ions are not
       merged into molecule components;
 - [ ] spectral library matching (HMDB/MassBank/MoNA/PlantCyc/KEGG) in Rust;
-- [ ] fragment-specific ¹³C consistency checks (current mirror uses precursor
-      `n_13c` for all fragments);
+- [x] fragment-specific ¹³C consistency checks as an opt-in
+      `--fragment-shifts` mirror mode (full-dataset comparison still pending;
+      see `docs/ms2-fragment-shifts-20261204.md`);
 - [ ] candidate evidence tables and curation/audit reports beyond the
       prototype.
 

@@ -18,6 +18,11 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
   are preserved, and supported/ambiguous subsets are written for review.
 - `imat-engine ms2-spectrum`: print one MS2 scan as tab-separated m/z and
   intensity for report figures and manual inspection.
+- `imat-engine ms2-mirror --fragment-shifts`: opt-in per-fragment ¹³C
+  label-count search (1..=n_13c) instead of forcing the precursor shift on
+  every fragment, with a `--min-labeled-fragments` gate. Output rows record
+  `ms2_best_shift_mode`, `ms2_best_labeled_fragments` and
+  `ms2_best_label_shifts`. The default remains the precursor-shift mirror.
 - `imat-engine feature-network` prototype: natural-isotope, adduct,
   in-source-fragment and recurrent-ion relationships from OpenMS consensus
   tables, with all-pair-compatible adduct components, de-duplication groups and

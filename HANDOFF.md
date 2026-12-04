@@ -1,5 +1,22 @@
 # 开发交接 · 2026-12-02
 
+## 2026-12-04 交接摘要（最新，先读这一节）
+
+- 分支：`feature-network-handoff-20261202`；**工作树有未提交改动，尚未 commit/push**。
+- 本机完成：
+  - Go `resolveTablePath` 修复 symlinked run root 误判 + 回归测试。
+  - `imat-engine ms2-mirror --fragment-shifts`：逐碎片 ¹³C 数（1..=n_13c）、`--min-labeled-fragments` 门槛、审计列 `ms2_best_shift_mode` / `ms2_best_labeled_fragments` / `ms2_best_label_shifts`；默认行为不变。
+  - 59 RAW → mzML（TRFP 2.0 / Colima+Rosetta，58 新转 + 1 复用，0 失败，约 317 s），输出在 `02_Demo_test/IsoMetAtlas-demo/`。
+  - full-C18 neg/pos mirror：precursor + fragment 0.5/0.7/0.8/0.85 + 随机 heavy 诱饵；0.85 时 364/314 个 supported 变体，诱饵 0/437、0/305。
+  - 技术报告：`02_Demo_test/IsoMetAtlas-demo/report/2026-12-04-openms-vs-tidymass-13c-soybean.html`（单文件交互 HTML，8 图；**不纳入 Git**，随 demo 目录拷贝/同步）。
+- 本机验证：Rust **54 tests pass** + release build；Go `test` / `vet` / `-race` pass；Python **23 tests pass**；web 未跑（Node 26.14.0 已安装，但 web build 未验证）。
+- 未提交改动：
+  - 修改：`HANDOFF.md`、`NEWS.md`、`backend/internal/api/tables.go`、`backend/internal/api/tables_test.go`、`docs/isotope-pairing-prototype-20261201.md`、`docs/roadmap.md`、`engine/src/main.rs`、`engine/src/ms2_mirror.rs`
+  - 新增：`docs/ms2-fragment-shifts-20261204.md`、`docs/reports/2026-12-04-openms-vs-tidymass-13c-soybean.html`
+- **同步风险**：Synology Drive Client 与 NAS（192.168.188.126:6690）的数据通道仍报 `Failed to establish a new channel (-2)`；工作树、demo 输出和报告目前只在这台 Mac。若回家用另一台机器接续，必须先 commit+push（或修复同步 / 用 SMB 拷贝），否则看不到本日成果。
+- 本机环境（不在仓库内）：Colima 0.10.3 + Docker 29.10.1 + Rosetta；本地 wrapper 镜像 `imat-trfp2:2.0.0`（Dockerfile 在 demo 目录）；Node 26.14.0；macOS 构建根 `~/Library/Caches/IsoMetAtlas-build/macos-arm64`。
+- 接手顺序：先读本节，再读「2026-12-04 家中 macOS 接续」和 `docs/ms2-fragment-shifts-20261204.md`。
+
 ## 定位与版本
 
 项目：IsoMetAtlas。目标是**助攻同位素标记法代谢物建库**，以轻/重同位素（例如 ¹²C/¹³C）证据及逐样本 MS1–MS2 关联构建可审计的谱库工作流。
@@ -43,7 +60,7 @@
 
 第二轮独立审查的 A–I 修复已进入工作树：零 cosine 比较不再归为 `no_ms2`、镜像诊断分离、同位素几何链与天然同位素证据分离、零 RT 有限评分、同 heavy 多电荷假设与多 heavy 分开统计、截断前判 tie、带符号 charge 按 |z|、跨平台路径、报告 polarity/ppm 一致。修复报告见 `docs/claude-fix-report-20261201-round2.md`。
 
-这不是发布 PASS。残余风险：Windows junction/device name/trailing-dot 语义未完整覆盖；没有真实 CD/tidymass 参考表；MS2 镜像仍使用 precursor `n_13c` 而非碎片特异性标记数；历史实验数字/图片需要授权后用当前实现重生成；没有身份/FDR/建库验证。
+这不是发布 PASS。残余风险：Windows junction/device name/trailing-dot 语义未完整覆盖；没有真实 CD/tidymass 参考表；MS2 镜像默认仍使用 precursor `n_13c`，碎片特异性模式已实现但尚未在 full-C18 上完成新旧对照；历史实验数字/图片需要授权后用当前实现重生成；没有身份/FDR/建库验证。
 
 ## 当前验证证据
 
@@ -90,6 +107,17 @@ recurrent 均未合并。详见 `docs/feature-network-20261202.md`。
 Go API `feature_network` job 已在本机通过：negative consensus 约 2 s 完成，
 artifact 与 `/tables`、`/table?path=network-components.csv` 均返回正常。
 
+## 2026-12-04 家中 macOS 接续
+
+- 起点：分支 `feature-network-handoff-20261202`，工作树干净且与 origin 一致；`git status` 原本因 Synology FileProvider 上的松散对象极慢，已本地 repack。
+- 修复 Go `resolveTablePath`：root 未做 `EvalSymlinks`，macOS `t.TempDir()` 的 `/var`→`/private/var` 会使合法表路径被误判为逃逸；新增 symlinked-root 回归测试。
+- 新增 opt-in `imat-engine ms2-mirror --fragment-shifts`：逐碎片搜索 ¹³C 数 `k=1..=n_13c`，`--min-labeled-fragments`（默认 3）门槛，新增审计列 `ms2_best_shift_mode` / `ms2_best_labeled_fragments` / `ms2_best_label_shifts`；默认仍为 precursor shift。方法、限制和待跑命令见 `docs/ms2-fragment-shifts-20261204.md`。
+- 本机验证：Rust **54 tests pass** + release build；Go `test` / `vet` / `-race` pass；Python **23 tests pass**；web NOT VERIFIED（本机未安装 Node）。
+- mzML：NAS 数据通道仍不可用，改用本机 Docker（Colima + Rosetta）和 ThermoRawFileParser 2.0 转换 59 个 RAW：58 succeeded + 1 skipped + 0 failed，输出在 `02_Demo_test/IsoMetAtlas-demo/`（Synology 同步范围）。6 个本地旧 mzML 与新版逐谱对比：spectrum count/index/id/MS level/peak count 完全一致，仅少量 RT 尾差。
+- full-C18（18 样本）mirror 对照已完成。neg（784 个有 MS2 的 clean pairs）：precursor 92 个 supported 变体；fragment 0.5/0.7/0.8/0.85 分别为 644/577/462/364。pos（657）：precursor 61；fragment 分别为 624/569/433/314。随机 heavy 诱饵（neg 437、pos 305 个可比 pair）：precursor 0；fragment 0.5 为 7/36（pos 11.8%）；0.7 为 1/6；0.8 为 0/1；**0.85 为 0/0**。review 起点用 `--min-cosine 0.85`；详见 `docs/ms2-fragment-shifts-20261204.md`。
+- 结果目录：`02_Demo_test/IsoMetAtlas-demo/{mzml,ms2-mirror,logs,dataset-manifest.json,conversion-*.json}`。
+- 技术报告：`02_Demo_test/IsoMetAtlas-demo/report/2026-12-04-openms-vs-tidymass-13c-soybean.html`（单文件交互 HTML，8 图，含数据表；**不纳入 Git**）。
+
 ## 数据与环境
 
 不分发 `work/`、59 样本数据、转换器、vendor DLL、本机 tools/、依赖缓存、EXE、`review-probes/`。仓库历史报告中的统计不是本次重新跑出的结果；配置中的绝对路径需自行调整。
@@ -114,7 +142,7 @@ artifact 与 `/tables`、`/table?path=network-components.csv` 均返回正常。
 ## 下一步
 
 1. 对 feature network 接入过滤后的 feature table（blank/QC/intensity/blank ratio），比较组件数与旧版 13,791-node 原型；当前全量表计数不是 recall 估计。
-2. 增加碎片特异性 ¹³C 数量/部分标记位移的 MS2 mirror 搜索，减少 false negative。
+2. 碎片特异性 ¹³C MS2 mirror 已实现为 opt-in `--fragment-shifts`，并在 full-C18 neg/pos clean pairs 上完成新旧与诱饵对照（`docs/ms2-fragment-shifts-20261204.md`）。下一步：用 `--min-cosine 0.85` 做 held-out 调参，并构造同 m/z 不同 RT 的诱饵估计异构体假阳性。
 3. 已完成 Go API table 端点和 Vue CSV/TSV 证据表浏览；前端展示需求由用户确认后再做谱图 viewer、Parquet 特征表浏览和 summary 卡片。
 4. 与 MS-DIAL stable-isotope carbon-number 或真实外部参考对比。
 5. 做人工审核/建库导出（保留 candidate、clean、supported、supported_ambiguous 的区分）。

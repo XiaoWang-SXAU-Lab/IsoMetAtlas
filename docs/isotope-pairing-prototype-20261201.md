@@ -197,7 +197,9 @@ Caveats:
 
 - The mirror uses the full precursor `n_13c` for every fragment. A fragment that
   contains fewer labeled carbons will shift less; the current search can miss
-  such true pairs. Fragment-specific label counts are future work.
+  such true pairs. An opt-in fragment-specific mode now exists; see
+  [ms2-fragment-shifts-20261204.md](ms2-fragment-shifts-20261204.md). The
+  numbers in this document were produced with precursor shifts only.
 - Light and heavy spectra come from different injections; matrix effects and
   DDA selection differences are not controlled.
 - Cosine is computed on square-root intensities over the top 100 peaks with
