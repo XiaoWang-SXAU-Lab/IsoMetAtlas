@@ -257,6 +257,33 @@ Rules:
 - `status=candidate`/`unresolved` are hypotheses; `isolation of candidates is
   not identity, FDR or library validation.
 
+### 7.1 Filtered consensus view (2026-12-06)
+
+`scripts/filter_consensus.py` reads an OpenMS `TextExporter` consensus TSV and
+blank-sample featureXML files, and writes a filtered view plus audit evidence:
+
+| Artifact | Content |
+|---|---|
+| `filtered-consensus.tsv` | same comment/`#CONSENSUS` header/`MAP` lines, with only passing `CONSENSUS` rows |
+| `filter-audit.csv` | one row per valid input feature: input/output index, C12/C13/labeled-group/biological/QC fractions, median intensity, blank fraction/max/ratio, pass flags |
+| `filter-summary.json` | exact options, sample counts, thresholds, drop counts, input/output SHA-256 |
+
+Rules:
+
+- the filter is opt-in; with no thresholds the table is unchanged, apart from
+  the audit/metadata outputs;
+- `input_feature_index` is the engine's consensus feature index;
+  `output_feature_index` is the row index in the filtered TSV, not a stable
+  cross-run identifier;
+- blank matching compares `mz_cf`/`rt_cf` with top-level blank featureXML
+  features within the selected ppm/RT tolerances and counts only intensity > 0;
+  subordinate features are ignored;
+- `labeled_group_fraction` is `max(C12 fraction, C13 fraction)`. Use it for
+  light/heavy data; a C12-only filter removes genuine C13 partners;
+- malformed consensus rows are preserved and counted in `invalid_rows`;
+- the filter is candidate-evidence preprocessing, not identity, FDR or
+  library-admission validation.
+
 ## 8. Run manifest
 
 ```json

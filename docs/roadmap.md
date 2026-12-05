@@ -188,6 +188,11 @@ Acceptance criteria:
       ion, all-pair-compatible adduct components and de-duplication groups
       (`docs/feature-network-20261202.md`); ISF and recurrent ions are not
       merged into molecule components;
+- [x] blank/QC/intensity filter layer for consensus tables and first
+      feature-network comparison on filtered inputs
+      (`docs/feature-network-filtered-20261206.md`, 2026-12-06); the
+      recommended `labeled-no-blank` preset keeps both labeling groups and
+      retains most clean/MS2-supported pairs;
 - [ ] spectral library matching (HMDB/MassBank/MoNA/PlantCyc/KEGG) in Rust;
 - [x] fragment-specific ¹³C consistency checks as an opt-in
       `--fragment-shifts` mirror mode (full-dataset comparison still pending;

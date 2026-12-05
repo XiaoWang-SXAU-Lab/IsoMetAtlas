@@ -171,10 +171,33 @@ the dense, unfiltered consensus table and to the chosen ppm/RT gap.
 - Both full consensus tables run in a few seconds on the Windows development
   machine; outputs are under `work/` and are not committed.
 
+## 2026-12-06 update: filtered input
+
+A blank/QC/intensity filter layer now exists in `scripts/filter_consensus.py`.
+It writes a filtered consensus TSV plus a per-feature audit CSV and a JSON
+summary. Runs on eleven presets are reported in
+[feature-network-filtered-20261206.md](feature-network-filtered-20261206.md).
+
+Key points:
+
+- the full-table counts above reproduce exactly on 2026-12-06;
+- filtering raises the clustered fraction from 1.0%/1.7% (full) to
+  1.9%/4.0% (`labeled-no-blank`) and 2.9%/6.8% (`labeled-qc-no-blank`);
+- `labeled-no-blank` is the recommended review input: it keeps both C12 and C13
+  features, removes blank hits and retains 85–86% of clean pairs and 76–79% of
+  MS2-supported pairs;
+- C12-only presets retain zero light/heavy pairs and are only for the legacy
+  Mock-node comparison;
+- the current network still finds far fewer components than the legacy
+  prototype at a comparable feature count; this is a difference in evidence
+  standard and input, not a recall estimate.
+
 ## Next
 
-- Add a filtered feature-table input (blank/QC/intensity/blank-ratio) and
-  compare component counts against the legacy 13,791-node prototype.
+- Explain why matched legacy-clustered nodes do not enter a current component
+  (correlation failure, adduct-role conflict, or RT/m/z mismatch), using the
+  `labeled-no-blank` review input from
+  [feature-network-filtered-20261206.md](feature-network-filtered-20261206.md).
 - Add adduct-specific MS2 checks and ISF-directed MS2 evidence before promoting
   any ISF relationship.
 - Add fragment-specific ¹³C mirror checks (already listed for the isotope

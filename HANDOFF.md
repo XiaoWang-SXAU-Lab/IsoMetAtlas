@@ -1,6 +1,48 @@
 # 开发交接 · 2026-12-02
 
-## 2026-12-04 交接摘要（最新，先读这一节）
+## 2026-12-06 办公室 Windows 接续（最新，先读这一节）
+
+- 起点：分支 `feature-network-handoff-20261202`，工作树干净；本机 Windows 11 +
+  Go 1.27.4 + Rust 1.99.1 + Node 24.15.0 + Python 3.13.14。GitHub fetch 因本机
+  代理 `127.0.0.1` 不可达未成功；本地分支仍按上次 fetch 与 origin 同步。
+- 新增 `scripts/filter_consensus.py` 和 `scripts/tests/test_filter_consensus.py`
+  （8 个新测试）：consensus 表的 blank/QC/intensity/blank-ratio 过滤层。输出
+  `filtered-consensus.tsv`、`filter-audit.csv`（输入/输出 feature index、C12/C13/
+  labeled-group/bio/QC 分数、median intensity、blank fraction/max/ratio、逐项
+  pass 标记）和 `filter-summary.json`（参数、阈值、丢弃计数、输入/输出
+  SHA-256）。默认所有阈值关闭时表不变；malformed 行保留并计入 `invalid_rows`。
+- 新增 `docs/feature-network-filtered-20261206.md`：11 个 preset × neg/pos 的
+  feature-network 对照、clean/MS2-supported pair 保留率、legacy 13,791 Mock
+  节点 overlap 与 tolerance 曲线、blank tolerance 敏感性。
+- 主要结果：
+  - full 表计数与 2026-12-02 的 `neg-009`/`pos-007` 完全一致。
+  - 推荐 review 输入 `labeled-no-blank`（`max(C12,C13) ≥ 0.5` 且无 blank 命中）：
+    neg 29,436 / pos 32,955 features；组件 neg 277/571、pos 640/1,334
+    （components/dedup features）；保留 85–86% clean pairs、76–79%
+    MS2-supported pairs。
+  - C12-only preset 保留 0 个 light/heavy pair（C13 heavy 不通过 C12 存在
+    阈值），只能用于 legacy Mock 节点对照，不能作为 isotope pairing/network
+    输入。
+  - 在约 14.7k/15.6k features 的 `labeled-qc-no-blank` 上，当前网络只有
+    205/510 components，legacy 为 2,105 clusters；2,816 个匹配的 legacy
+    clustered 节点中仅 30–260 个进入当前组件。这是证据标准和输入不同，不是
+    recall 估计。
+- 本机验证：Rust **53 tests pass** + release build（Mac 54；1 个
+  `#[cfg(unix)]` symlink test 在 Windows 不编译）；Go `test`/build/`vet`/
+  `-race` pass；Python **31 tests pass**；web 3 tests + Vite build pass。
+- 改动文件：`BUILDING.md`、`HANDOFF.md`、`NEWS.md`、`docs/data-contracts.md`、
+  `docs/feature-network-20261202.md`、`docs/feature-network-filtered-20261206.md`
+  （新）、`docs/roadmap.md`、`scripts/filter_consensus.py`（新）、
+  `scripts/tests/test_filter_consensus.py`（新）。**尚未 commit**；下次先复核
+  `git status`，按需提交。
+- 产物（未纳入 Git）：`work/full-c18/filtered/<polarity>-<preset>/`、
+  `work/full-c18/feature-network-filtered/<polarity>-<preset>/` 以及
+  `work/full-c18/feature-network-filtered/analysis/`。
+- 建议下一步：按新文档的 Next，先解释 legacy-clustered 节点为何未进入当前
+  组件（相关失败/加合物角色冲突/RT-mz 不匹配）；再做 held-out 网络阈值调参；
+  不要以复现 legacy 计数为目标。
+
+## 2026-12-04 交接摘要（历史）
 
 - 分支：`feature-network-handoff-20261202`；2026-12-04 改动已提交并推送到 origin（`7b54ba9`）。工作树干净。
 - 本机完成：

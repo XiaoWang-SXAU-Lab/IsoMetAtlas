@@ -31,6 +31,11 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
   through the existing generic evidence-table endpoints.
 - Go API/table endpoints and Vue evidence table browser for job CSV/TSV outputs,
   with paging and exact-value column filters.
+- `scripts/filter_consensus.py`: opt-in blank/QC/intensity filter layer for
+  OpenMS consensus tables with per-feature audit CSV and JSON provenance;
+  includes C12/C13/labeled-group presence, blank fraction, blank ratio and
+  dataset-relative intensity thresholds. First filter/network comparison in
+  `docs/feature-network-filtered-20261206.md`.
 
 ### Fixed
 
