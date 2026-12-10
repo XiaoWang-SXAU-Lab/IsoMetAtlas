@@ -344,15 +344,16 @@ work/full-c18/feature-network-filtered/analysis/
 
 ## Next
 
-1. Use `labeled-no-blank` as the default review input and inspect specific
-   legacy-clustered nodes that do not enter a current component; separate
-   correlation failure, adduct-role conflict and RT/m/z mismatch.
-2. Tune the network correlation and `--min-shared-samples` thresholds on the
-   filtered table with a held-out subset; do not tune to reproduce legacy
-   counts.
-3. Carry MS2 mirror status into the component/representative table before any
+1. Use `labeled-no-blank` as the default review input. The first
+   legacy-component diagnosis is complete and reported in
+   [feature-network-legacy-diagnosis-20261206.md](feature-network-legacy-diagnosis-20261206.md).
+2. Add a `core_reject_reason` column to `network-edges.csv` so strong
+   non-core edges can be explained without engine-internal debugging.
+3. Tune the network correlation, `--min-shared-samples` and RT tolerance on a
+   held-out MS2-supported subset; do not tune to reproduce legacy counts.
+4. Carry MS2 mirror status into the component/representative table before any
    curation or library export.
-4. Add an explicit backend/API job option for the filter layer so the Vue
+5. Add an explicit backend/API job option for the filter layer so the Vue
    evidence browser can submit and display filtered runs.
-5. Revisit blank matching with blank-specific RT alignment or peak shapes
+6. Revisit blank matching with blank-specific RT alignment or peak shapes
    before promoting any blank-ratio threshold to production.

@@ -1,6 +1,6 @@
 # 开发交接 · 2026-12-02
 
-## 2026-12-06 办公室 Windows 接续（最新，先读这一节）
+## 2026-12-06 办公室 Windows 接续 + 2026-12-10 Mac 收尾（最新，先读这一节）
 
 - 起点：分支 `feature-network-handoff-20261202`，工作树干净；本机 Windows 11 +
   Go 1.27.4 + Rust 1.99.1 + Node 24.15.0 + Python 3.13.14。GitHub fetch 因本机
@@ -14,7 +14,29 @@
 - 新增 `docs/feature-network-filtered-20261206.md`：11 个 preset × neg/pos 的
   feature-network 对照、clean/MS2-supported pair 保留率、legacy 13,791 Mock
   节点 overlap 与 tolerance 曲线、blank tolerance 敏感性。
-- 主要结果：
+- 新增 `scripts/diagnose_legacy_feature_network.py` 和对应合成测试：把 legacy
+  Mock 节点/核心边匹配到 current consensus features，分类为 unmatched /
+  filtered（具体过滤项）/ no edge / candidate / strong non-core / in
+  component；同时输出 current 边的 correlation、shared samples、
+  co-occurrence、intensity ratio 和几何误差。
+- 新增 `docs/feature-network-legacy-diagnosis-20261206.md`，主要结论：
+  - legacy 3,091 条 core edges 中，2,238 条（72.4%）至少一个端点未匹配，
+    746 条（24.1%）端点被过滤，只有 **107 条可比**；其中 50 strong core
+    （48 adduct + 2 isotope）、27 candidate、2 strong non-core、28 无 current
+    edge。
+  - legacy 5,155 个 clustered nodes：2,339 unmatched、1,628 filtered（labeled
+    group 1,224；blank 356；both 48）、1,188 retained、136 进入 current
+    component。2,105 个 legacy clusters 中只有 89 个（4.2%）有节点进入
+    current component。
+  - isotope 关系几乎不可比：2,663 条中只有 6 条有 current isotope edge；
+    adduct 较好：428 条中 73 条有 current adduct edge，48 条 strong core。
+  - 阈值敏感性：baseline 277/571 components/dedup；RT 5 s 为 340/703；
+    corr 0.85/0.70 为 375/771；两者同时放松为 473/977，仍只有 legacy 2,105
+    的 22.5%。阈值不是主因。
+  - 3 条 retained 边（1 isotope + 2 adduct）只因 current RT 差 3.4–3.8 s
+    被挡在 candidate 之外；5 条 adduct + 2 条 isotope 的 no-edge 在几何
+    容差外。2 条 strong non-core adduct 边需要 engine 输出拒绝原因。
+- 主要结果（filter 部分）：
   - full 表计数与 2026-12-02 的 `neg-009`/`pos-007` 完全一致。
   - 推荐 review 输入 `labeled-no-blank`（`max(C12,C13) ≥ 0.5` 且无 blank 命中）：
     neg 29,436 / pos 32,955 features；组件 neg 277/571、pos 640/1,334
@@ -23,24 +45,26 @@
   - C12-only preset 保留 0 个 light/heavy pair（C13 heavy 不通过 C12 存在
     阈值），只能用于 legacy Mock 节点对照，不能作为 isotope pairing/network
     输入。
-  - 在约 14.7k/15.6k features 的 `labeled-qc-no-blank` 上，当前网络只有
-    205/510 components，legacy 为 2,105 clusters；2,816 个匹配的 legacy
-    clustered 节点中仅 30–260 个进入当前组件。这是证据标准和输入不同，不是
-    recall 估计。
 - 本机验证：Rust **53 tests pass** + release build（Mac 54；1 个
   `#[cfg(unix)]` symlink test 在 Windows 不编译）；Go `test`/build/`vet`/
-  `-race` pass；Python **31 tests pass**；web 3 tests + Vite build pass。
-- 改动文件：`BUILDING.md`、`HANDOFF.md`、`NEWS.md`、`docs/data-contracts.md`、
-  `docs/feature-network-20261202.md`、`docs/feature-network-filtered-20261206.md`
-  （新）、`docs/roadmap.md`、`scripts/filter_consensus.py`（新）、
-  `scripts/tests/test_filter_consensus.py`（新）。**尚未 commit**；下次先复核
-  `git status`，按需提交。
+  `-race` pass；Python **32 tests pass**；web 3 tests + Vite build pass。
+- 提交状态：filter layer + filtered 文档已提交 `3fc88cd`；本轮 legacy 诊断的
+  脚本、测试和文档已提交并推送（同一 handoff 分支，见 `git log`）。
+- 改动文件（本轮诊断）：`BUILDING.md`、`HANDOFF.md`、`NEWS.md`、
+  `docs/feature-network-20261202.md`、`docs/feature-network-filtered-20261206.md`、
+  `docs/feature-network-legacy-diagnosis-20261206.md`（新）、`docs/roadmap.md`、
+  `scripts/diagnose_legacy_feature_network.py`（新）、
+  `scripts/tests/test_diagnose_legacy_feature_network.py`（新）。
 - 产物（未纳入 Git）：`work/full-c18/filtered/<polarity>-<preset>/`、
-  `work/full-c18/feature-network-filtered/<polarity>-<preset>/` 以及
-  `work/full-c18/feature-network-filtered/analysis/`。
-- 建议下一步：按新文档的 Next，先解释 legacy-clustered 节点为何未进入当前
-  组件（相关失败/加合物角色冲突/RT-mz 不匹配）；再做 held-out 网络阈值调参；
-  不要以复现 legacy 计数为目标。
+  `work/full-c18/feature-network-filtered/<polarity>-<preset>/`、
+  `work/full-c18/feature-network-filtered/analysis/`，以及诊断阈值敏感性
+  `neg-labeled-no-blank-{rt5,corr085,rt5corr085}/`。
+- 2026-12-10 Mac 收尾：在当前 Mac 上 `git fetch` / `git push` 成功；handoff
+  分支与 origin 同步，工作树干净。`origin/main` 的 `2cce1f0`（2026-12-01）与
+  handoff 分支从 `95354e3` 分叉，未合并；先比较 diff，不要直接 merge。
+- 建议下一步：先给 `network-edges.csv` 增加 `core_reject_reason`；再把 MS2
+  mirror 状态 join 到 107 条可比 legacy 边和 27 条 candidate 上，判断
+  RT/correlation 阈值是否值得放宽；不要以复现 legacy 计数为目标。
 
 ## 2026-12-04 交接摘要（历史）
 

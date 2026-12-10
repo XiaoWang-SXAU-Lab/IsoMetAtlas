@@ -193,6 +193,11 @@ Acceptance criteria:
       (`docs/feature-network-filtered-20261206.md`, 2026-12-06); the
       recommended `labeled-no-blank` preset keeps both labeling groups and
       retains most clean/MS2-supported pairs;
+- [x] legacy feature-network diagnosis
+      (`docs/feature-network-legacy-diagnosis-20261206.md`, 2026-12-06):
+      96.5% of legacy core edges are not comparable because an endpoint is
+      unmatched or filtered; adduct relations transfer better than isotope,
+      and threshold tuning alone cannot reproduce legacy counts;
 - [ ] spectral library matching (HMDB/MassBank/MoNA/PlantCyc/KEGG) in Rust;
 - [x] fragment-specific ¹³C consistency checks as an opt-in
       `--fragment-shifts` mirror mode (full-dataset comparison still pending;

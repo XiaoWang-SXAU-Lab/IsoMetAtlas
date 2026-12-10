@@ -194,10 +194,12 @@ Key points:
 
 ## Next
 
-- Explain why matched legacy-clustered nodes do not enter a current component
-  (correlation failure, adduct-role conflict, or RT/m/z mismatch), using the
-  `labeled-no-blank` review input from
-  [feature-network-filtered-20261206.md](feature-network-filtered-20261206.md).
+- The first legacy-component diagnosis is in
+  [feature-network-legacy-diagnosis-20261206.md](feature-network-legacy-diagnosis-20261206.md):
+  96.5% of legacy core edges are not comparable because an endpoint is
+  unmatched or filtered, and threshold tuning alone cannot close the gap.
+- Next: add a `core_reject_reason` to network edges and validate the remaining
+  candidate/no-edge pairs against MS2 evidence before changing thresholds.
 - Add adduct-specific MS2 checks and ISF-directed MS2 evidence before promoting
   any ISF relationship.
 - Add fragment-specific ¹³C mirror checks (already listed for the isotope

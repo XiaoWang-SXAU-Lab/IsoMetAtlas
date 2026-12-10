@@ -36,6 +36,10 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
   includes C12/C13/labeled-group presence, blank fraction, blank ratio and
   dataset-relative intensity thresholds. First filter/network comparison in
   `docs/feature-network-filtered-20261206.md`.
+- `scripts/diagnose_legacy_feature_network.py`: matches legacy Mock network
+  nodes/edges to current consensus features and classifies where each relation
+  stops (unmatched, filtered, no edge, candidate, strong non-core, in
+  component). Diagnosis in `docs/feature-network-legacy-diagnosis-20261206.md`.
 
 ### Fixed
 

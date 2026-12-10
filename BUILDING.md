@@ -202,7 +202,7 @@ export ISOMETATLAS_BUILD_ROOT="${XDG_CACHE_HOME:-$HOME/.cache}/IsoMetAtlas-build
 ./engine/build.sh          # cargo test + release build in the platform root
 ./backend/build.sh         # go test + build in the platform root
 ./web/build.sh             # npm ci + build in the platform root
-python -m py_compile scripts/compare_assignment_runs.py scripts/compare_ms2_reference.py scripts/filter_consensus.py
+python -m py_compile scripts/compare_assignment_runs.py scripts/compare_ms2_reference.py scripts/filter_consensus.py scripts/diagnose_legacy_feature_network.py
 ```
 
 For concurrency work also run `go test -race ./...` in `backend/` where
