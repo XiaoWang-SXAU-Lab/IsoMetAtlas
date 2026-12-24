@@ -6,6 +6,23 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
 
 ### Added
 
+- **Release edition isolation for demo/legacy content** (2026-12-24): the
+  release bundle now uses its own entry (`src/main.release.js` →
+  `src/release/ReleaseApp.vue`) that renders only the Live Workbench and
+  normalizes every non-`#/workbench` hash (including `#/`, `#/step/*`,
+  `#/backend`) back to `#/workbench`. `npm run build:release` (`vite build
+  --mode release`) swaps the HTML entry, rejects any legacy/demo module in the
+  bundle graph (`scripts/legacy-isolation.mjs`), and runs
+  `scripts/verify-release-dist.mjs` to fail if fixture markers/source paths
+  leak into dist. `web/build.sh` / `build.ps1` output the dev/demo bundle to
+  `web-dist` and the release bundle to `web-release-dist`; `deploy/Dockerfile`
+  builds the release edition; the API starts with an empty data dir with no
+  demo seed. The Live Workbench topbar no longer links to the legacy demo
+  (dev builds keep the homepage secondary link). Verified by 26 web tests,
+  release bundle 1.36 MB JS / 0 fixture markers, fresh-API Playwright smoke
+  on `/`, `#/step/network`, `#/backend`, `#/workbench`, 390 px (0 errors, no
+  overflow), and dev-build regression smoke. Details:
+  `docs/live-workbench-20261224.md`.
 - **Unified Live Workbench UI (P0.2)** (2026-12-24): new `#/workbench` shell
   (`LiveWorkbench.vue`) with project/sample setup (`WorkbenchDesignStep.vue`),
   seven-step navigator, per-step parameter sidebar, gated run/retry/stop/

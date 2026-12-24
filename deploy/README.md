@@ -29,9 +29,11 @@ PostgreSQL volume. Default credentials are `isometatlas`/`isometatlas`; override
 
 ## Notes
 
-- `deploy/Dockerfile` builds the web bundle (Node), `imat-engine` (Rust), the
+- `deploy/Dockerfile` builds the web bundle (Node, release edition via
+  `npm run build:release` — no legacy/demo fixtures), `imat-engine` (Rust), the
   Go API, and copies the entrypoint that passes `--db-url` and, when present,
-  `--openms-root /opt/openms`.
+  `--openms-root /opt/openms`. The API data dir starts empty; no demo/test runs
+  are seeded.
 - PostgreSQL schema is created/migrated automatically on startup.
 - The previous OpenMS-only sidecar service was replaced by the native OpenMS
   mount; Docker-mode OpenMS inside the API container is not enabled by default.

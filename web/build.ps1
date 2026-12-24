@@ -8,6 +8,7 @@ $BuildRoot = if ($env:ISOMETATLAS_BUILD_ROOT) {
 }
 $Work = Join-Path $BuildRoot "web-src"
 $Dist = Join-Path $BuildRoot "web-dist"
+$ReleaseDist = Join-Path $BuildRoot "web-release-dist"
 $Src = $PSScriptRoot
 
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
@@ -32,4 +33,17 @@ finally {
 
 if (Test-Path $Dist) { Remove-Item $Dist -Recurse -Force }
 Copy-Item -Path (Join-Path $Work "dist") -Destination $Dist -Recurse
-Write-Host "Built web UI: $Dist"
+Write-Host "Built web UI (dev/demo): $Dist"
+
+Push-Location $Work
+try {
+    npm run build:release
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+finally {
+    Pop-Location
+}
+
+if (Test-Path $ReleaseDist) { Remove-Item $ReleaseDist -Recurse -Force }
+Copy-Item -Path (Join-Path $Work "dist") -Destination $ReleaseDist -Recurse
+Write-Host "Built web UI (release, no legacy/demo): $ReleaseDist"

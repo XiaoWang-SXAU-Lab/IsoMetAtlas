@@ -17,6 +17,7 @@ else
 fi
 work="$build_root/web-src"
 dist="$build_root/web-dist"
+release_dist="$build_root/web-release-dist"
 mkdir -p "$work"
 
 # Build in the platform root; never install node_modules in the synced tree.
@@ -29,4 +30,9 @@ npm run build
 
 rm -rf "$dist"
 cp -R "$work/dist" "$dist"
-echo "Built web UI: $dist"
+echo "Built web UI (dev/demo): $dist"
+
+npm run build:release
+rm -rf "$release_dist"
+cp -R "$work/dist" "$release_dist"
+echo "Built web UI (release, no legacy/demo): $release_dist"

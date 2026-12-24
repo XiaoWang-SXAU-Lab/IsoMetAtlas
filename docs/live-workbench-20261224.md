@@ -10,7 +10,7 @@ UI; the old precomputed reference workspace (`#/step/:id`) is explicitly marked
 ## Layout
 
 - **Topbar**: brand/home, `Live · gated` badge, API health + refresh, Overview
-  link, small `Legacy demo` link.
+  link (no legacy demo link; dev builds reach the demo from the homepage).
 - **Sidebar**:
   - Project selector + inline new project form.
   - Analysis (gated run) selector + inline new gated analysis form (polarity,
@@ -95,8 +95,32 @@ UI; the old precomputed reference workspace (`#/step/:id`) is explicitly marked
   remains for review.
 - **Release constraint (user decision)**: demo data / legacy workbench / QA
   runs are for dev, tests and demos only and must not ship in release editions.
-  Current source keeps the fixture for dev; release build exclusion is not yet
-  enforced at bundler level (next packaging task).
+
+### Release isolation (implemented 2026-12-24)
+
+- Separate release entry `src/main.release.js` → `src/release/ReleaseApp.vue`
+  renders only `LiveWorkbench.vue`; every non-`#/workbench` hash (including
+  `#/`, `#/step/*`, `#/backend`) normalizes to `#/workbench`, so the
+  homepage/legacy views/store/fixtures are never imported or routed.
+- `vite build --mode release` (`npm run build:release`) swaps the HTML entry,
+  verifies the Rollup module graph contains no legacy/demo modules
+  (`scripts/legacy-isolation.mjs`), then `scripts/verify-release-dist.mjs`
+  scans the built dist for legacy fixture markers/source paths and fails on
+  any match.
+- `web/build.sh` / `web/build.ps1` still build the dev/demo bundle to
+  `<build-root>/web-dist` and additionally the release bundle to
+  `<build-root>/web-release-dist`; `deploy/Dockerfile` uses
+  `npm run build:release`. The API starts with an empty data dir (no demo
+  seed), verified on a fresh instance with `GET /api/projects` → `[]`.
+- LiveWorkbench no longer shows a `Legacy demo` topbar link; in dev builds the
+  read-only legacy demo remains reachable from the homepage secondary link and
+  direct `#/step/:id`.
+- Verification (2026-12-24): 26 web tests pass; release bundle is 1.36 MB JS
+  (vs 3.75 MB dev) with zero demo markers; Playwright on the release dist via
+  a fresh API (`:8081`) passed for `/`, `#/step/network`, `#/backend`,
+  `#/workbench`, brand click, and 390 px (hash → `#/workbench`, no legacy
+  banner/demo link, 0 console/page errors, no overflow); dev bundle smoke on
+  `:8080` kept homepage + `#/step/network` + `#/workbench` working.
 
 ## Browser QA (2026-12-24, real API + native OpenMS + cached MoNA)
 

@@ -212,9 +212,11 @@ Acceptance criteria:
       bar, per-step parameter forms, audit trace, QC step view, reuse of live
       results/evidence/network/annotation/review/release components; legacy
       `#/step/:id` marked demo/read-only, `#/backend` aliases redirect;
-      `docs/live-workbench-20261224.md`. **Remaining for release:** enforce
-      exclusion of demo/legacy data from release build/package; Feature
-      Evidence Explorer (P1) next;
+      `docs/live-workbench-20261224.md`. **Release isolation (2026-12-24):**
+      separate `main.release.js`/`ReleaseApp.vue` entry, Vite release-mode
+      module guard + dist fixture scan, `web-release-dist` build output,
+      Dockerfile release build, empty default API data dir; Feature Evidence
+      Explorer (P1) next;
 - [x] live feature-network and annotation step views with ECharts
       (2026-12-24: `GET /api/runs/{id}/annotation`,
       `GET /api/runs/{id}/annotation/candidate` with real mzML MS2 mirror

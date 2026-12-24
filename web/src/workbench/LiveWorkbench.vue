@@ -798,7 +798,6 @@ watch(actor, (value) => writeStorage('isometatlas.workbench.actor', value))
           <PhArrowClockwise :size="14" weight="bold" :class="{ spin: healthChecking }" aria-hidden="true" />
         </button>
         <a class="btn btn-soft" href="#/"><PhArrowLeft :size="13" weight="bold" aria-hidden="true" /> Overview</a>
-        <a class="btn btn-soft demo-link" href="#/step/project" title="Legacy precomputed reference demo — read only">Legacy demo</a>
       </div>
     </header>
 
@@ -1408,7 +1407,6 @@ watch(actor, (value) => writeStorage('isometatlas.workbench.actor', value))
 }
 @media (max-width: 760px) {
   .wb-topbar { flex-wrap: wrap; padding: 8px 12px; }
-  .wb-topbar-right .demo-link { display: none; }
   .wb-banner { margin: 10px 12px 0; }
   .wb-sidebar { grid-template-columns: minmax(0, 1fr); }
   .wb-heading, .step-header-card, .review-head { flex-direction: column; }

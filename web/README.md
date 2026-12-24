@@ -10,8 +10,12 @@ only compute after design approval. See `docs/live-workbench-20261224.md`.
 `#/step/:id` remains a **read-only precomputed legacy demo** built from a real
 IsoMetAtlas evidence export and is labeled `Legacy demo · read only` in the UI.
 It is intended for development/testing/demo only and **must not be included in
-release editions**; release packaging exclusion is still a TODO. `#/backend`,
-`#/live`, `#/projects` redirect to `#/workbench`.
+release editions**. The release edition uses a separate entry
+(`src/main.release.js` → `src/release/ReleaseApp.vue`) that bundles only the
+Live Workbench; `npm run build:release` rejects legacy modules in the bundle
+and scans the dist for fixture markers. `#/backend`, `#/live`, `#/projects`
+redirect to `#/workbench` (in the release edition every non-workbench hash
+normalizes to `#/workbench`).
 
 ## Live Workbench routes
 
@@ -218,13 +222,18 @@ live annotation/network step views remain a later M4 increment.
 
 ```sh
 cd "$ISOMETATLAS_BUILD_ROOT/web-src"
-npm test            # data invariants, formatting helpers, legacy refresh-gate tests
-npm run build       # production bundle
+npm test            # data invariants, formatting helpers, legacy refresh-gate, release-isolation guard/scan tests
+npm run build       # dev/demo production bundle (homepage + legacy demo fixture)
+npm run build:release  # release bundle (Live Workbench only) + dist fixture scan
 ```
 
 `./web/build.sh` copies the source to the platform build root, runs `npm ci`,
-`npm test`, `npm run build`, and writes `<build-root>/web-dist`. The Go API can
-serve that directory at `:8080` as before (route fallback is client-side).
+`npm test`, `npm run build` → `<build-root>/web-dist` (dev/demo), then
+`npm run build:release` → `<build-root>/web-release-dist` (release, no legacy
+homepage/steps/fixtures). The Go API can serve either directory; the Docker
+server image uses the release build. In the release edition all routes
+normalize to `#/workbench`, and the legacy demo/topbar link is absent.
+The API defaults to an empty data directory (no demo/test runs are seeded).
 
 ## Interaction contract
 
@@ -272,9 +281,14 @@ src/charts/                    palette, theme helpers, axis zoom, group colours
 src/styles/ + src/styles.css   warm-paper + deep-ink design tokens
 ```
 
+src/main.release.js            release entry (Live Workbench only)
+src/release/ReleaseApp.vue     release router: normalizes any non-workbench hash to #/workbench
+src/workbench/                 LiveWorkbench + WorkbenchDesignStep/WorkbenchQcStep
+scripts/legacy-isolation.mjs   shared forbidden legacy modules + fixture markers
+scripts/verify-release-dist.mjs post-build dist scan (run by npm run build:release)
 src/backend/BackendView.vue  live projects, upload/register, run config, run/step/job viewer
 src/api.js                   typed-ish fetch wrapper for jobs/projects/samples/runs
-src/backend/                 live backend view (separate route `#/backend`)
+src/backend/                 live backend views/components shared with the Live Workbench
 
 The previous simulated 29-run demo views/data remain in the source tree for
 reference (`src/steps/Step*View.vue`, `src/components/sidebar/*Config.vue`,

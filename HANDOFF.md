@@ -1,5 +1,61 @@
 # 开发交接 · 2026-12-02
 
+## 2026-12-24 Demo/legacy 发行隔离（P0.2 follow-up）
+
+- 范围：落实用户明确要求——demo/legacy fixture 仅 dev/test/演示用，发行版
+  不得包含 Demo 数据、legacy workbench、测试 run。之前只有 UI 标注/非主入口，
+  本轮完成 bundler/打包层强制排除 + dist 校验。
+- 实现：
+  - `web/src/main.release.js` + `web/src/release/ReleaseApp.vue`：独立 release
+    入口，只渲染 `LiveWorkbench.vue`；任何非 `#/workbench` hash（`#/`、
+    `#/step/*`、`#/backend` 等）统一 replaceState 到 `#/workbench`，不加载
+    首页/legacy 视图/store/fixture。
+  - `web/scripts/legacy-isolation.mjs`：只维护一份 forbidden 模块正则与
+    fixture marker 清单；`web/scripts/verify-release-dist.mjs`：构建后扫描
+    dist 的 html/js/css/json，任何 legacy marker/`src/...` 路径出现即 exit 1，
+    并校验 index.html 不引用 `/src/main.js`。
+  - `web/vite.config.js`：`mode === 'release'` 时 `enforce:'pre'` +
+    `transformIndexHtml order:'pre'` 把入口替换为 `/src/main.release.js`，并在
+    `generateBundle` 检查 Rollup 模块图，任何 legacy/demo 模块（App.vue、
+    main.js、home/、steps/、store/workspace.js、data/{real,realTraces,demo,steps}.js、
+    AppTopbar/WorkflowSidebar/.../sidebar/ 等）都会让构建失败。
+  - `web/package.json`：新增 `build:release`（vite build --mode release &&
+    node scripts/verify-release-dist.mjs）；`web/build.sh` / `web/build.ps1`
+    仍产出 dev/demo `web-dist`，并额外产出 release `web-release-dist`。
+  - `deploy/Dockerfile` 改用 `npm run build:release`；API 默认 `--data-dir`
+    为空库、不 seed demo（未改动 seed 逻辑，本就不存在）。
+  - `LiveWorkbench.vue` 移除 topbar 的 `Legacy demo` 链接（dev 构建仍可从首页
+    次级链接或直接 `#/step/:id` 进入只读 demo）；`App.vue` 恢复原样不加 prop。
+  - 新测试 `web/test/release-isolation.test.mjs`：guard 正反例、dist scan
+    干净/含 marker/缺 index 等 4 个用例。
+- 验证（本机 macOS build root）：
+  - `bash web/build.sh`（含 `npm test`）：**26 tests pass**；dev bundle
+    3,749 kB JS / 6.2 MB；release bundle 1,357 kB JS / 3.8 MB；release guard +
+    `verify-release-dist: OK`；release dist 扫描 0 个 `P01092`/`CP26086`/
+    `soybean-C12/13-leaf-1`/`isometatlas.workbench.real.v1`/`Legacy demo` 等
+    marker。
+  - 用最新 API 二进制 + fresh `api-release-data`（`GET /api/projects` →
+    `{"projects":[]}`）+ `--web-dir web-release-dist` 在 `127.0.0.1:8081`
+    起临时实例，Playwright（Chrome）：`/`、`#/step/network`、`#/backend`、
+    `#/workbench` → hash 均为 `#/workbench`、title `Live Workbench · IsoMetAtlas`、
+    `.live-workbench` 存在、无 `.home`/`.legacy-demo-banner`/`.demo-link`/
+    `.app-frame`、API health OK、0 console/page error；点 brand `#/` 仍回
+    `#/workbench`；390px `scrollWidth=clientWidth=390`、0 error。
+  - dev `web-dist` 在 `:8080` 快速回归：`#/` 首页 `.home`、`#/step/network`
+    legacy banner + title、`#/workbench` Live Workbench 无 demo-link，均 0 error。
+  - QA 脚本/截图（build root，不在 Git）：`qa-tools/release-isolation-smoke.mjs`、
+    `qa-tools/dev-isolation-regression.mjs`、
+    `qa-tools/shots-redesign/release-workbench-{desktop,mobile}.png`。
+    临时 8081 API 与 `api-release-data` 已停止/清理。
+- 未实跑 / 残留：
+  - `docker build` 未在本机执行（仅改 Dockerfile；PostgreSQL compose 的
+    实际 build/up 仍待有网络环境验证）。
+  - 桌面安装包（macOS dmg 等）尚未实现；未来打包必须用
+    `web-release-dist` 或等价的 `npm run build:release` 产物。
+  - 下一步：P1 Feature Evidence / QC depth（Feature Explorer 等，见下）。
+- 文档：更新 `web/README.md`、`docs/live-workbench-20261224.md`、
+  `docs/roadmap.md`、`deploy/README.md`、`NEWS.md`。
+
 ## 2026-12-24 P0.2 Live Workbench UI（统一 `#/workbench`）
 
 - 范围：按修订路线完成 P0.2 前端主线：统一 Live Workbench（Sidebar + Main +
@@ -71,10 +127,9 @@
   --library-dir ~/Library/Caches/IsoMetAtlas/libraries --engine-bin
   <buildroot>/bin/imat-engine --web-dir <buildroot>/web-dist > <buildroot>/api-live.log 2>&1 &`。
 - 已知限制 / 待办（下一步优先级）：
-  1. **Demo 发行隔离**（用户明确要求）：demo/legacy fixture 仅 dev/test/演示用，
-     发行版不得包含 Demo 数据、legacy workbench、测试 run。当前仅 UI 标注 +
-     非主入口；尚未在打包/Vite release 构建中强制排除（建议 release mode alias/
-     独立 entry + 构建后检查 dist 无 legacy 数据；打包时默认空库、不 seed demo）。
+  1. ~~**Demo 发行隔离**~~ **已完成**（见上「2026-12-24 Demo/legacy 发行隔离」）：
+     release 独立入口 + module guard + dist scan + `web-release-dist` +
+     Dockerfile release build；残留 `docker build` 与桌面打包实跑。
   2. P1 Feature Evidence / QC depth：Feature Explorer（逐 feature 联合 consensus +
      pairing + assignment + network + annotation 证据，搜索/过滤/分页）、更深的
      QC/pairing 逐步视图、过滤预设参数化（当前 QC 只评估不删 feature）。
