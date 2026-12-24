@@ -268,7 +268,12 @@ func workflowStepArtifactPaths(run *Run, stepKey string, params map[string]any) 
 	case WorkflowStepFeatures:
 		return []string{filepath.Join(run.RunDir, "features"), filepath.Join(run.RunDir, "consensus")}, nil
 	case WorkflowStepQC:
-		return []string{filepath.Join(run.RunDir, "qc", "qc-summary.json")}, nil
+		paths := []string{filepath.Join(run.RunDir, "qc", "qc-summary.json")}
+		filteredDir := filepath.Join(run.RunDir, "qc", "filtered")
+		if info, err := os.Stat(filteredDir); err == nil && info.IsDir() {
+			paths = append(paths, filteredDir)
+		}
+		return paths, nil
 	case WorkflowStepAssociation:
 		return []string{filepath.Join(run.RunDir, "associate")}, nil
 	case WorkflowStepIsotopeMirror:
@@ -423,7 +428,7 @@ func workflowIsotopeRequest(run *Run, params map[string]any, pol string) (map[st
 		return nil, err
 	}
 	req := map[string]any{
-		"consensus": filepath.Join(run.RunDir, "consensus", pol+".tsv"),
+		"consensus": activeConsensusPath(run, pol),
 		"out_dir":   filepath.Join(run.RunDir, "isotope", pol),
 	}
 	if isotope != nil {
@@ -439,7 +444,7 @@ func workflowMirrorRequest(run *Run, params map[string]any, pol string) (map[str
 	}
 	req := map[string]any{
 		"pairs":           filepath.Join(run.RunDir, "isotope", pol, "light-heavy-pairs.csv"),
-		"consensus":       filepath.Join(run.RunDir, "consensus", pol+".tsv"),
+		"consensus":       activeConsensusPath(run, pol),
 		"assignments_dir": filepath.Join(run.RunDir, "associate", "assignments"),
 		"work_root":       run.WorkRoot,
 		"out_dir":         filepath.Join(run.RunDir, "mirror", pol),
@@ -460,7 +465,7 @@ func (m *Manager) workflowNetworkRequest(run *Run, params map[string]any, pol st
 		adductsRel = "relations/adducts-positive.csv"
 	}
 	req := map[string]any{
-		"consensus": filepath.Join(run.RunDir, "consensus", pol+".tsv"),
+		"consensus": activeConsensusPath(run, pol),
 		"out_dir":   filepath.Join(run.RunDir, "network", pol),
 		"adducts":   m.configPath(adductsRel),
 		"losses":    m.configPath("relations/neutral-losses.csv"),
@@ -482,7 +487,7 @@ func workflowLibraryRequest(run *Run, params map[string]any, pol string) (map[st
 	}
 	delete(req, "polarity")
 	req["spectra"] = spectra
-	req["consensus"] = filepath.Join(run.RunDir, "consensus", pol+".tsv")
+	req["consensus"] = activeConsensusPath(run, pol)
 	req["assignments_dir"] = filepath.Join(run.RunDir, "associate", "assignments")
 	req["work_root"] = run.WorkRoot
 	req["out_dir"] = filepath.Join(run.RunDir, "library", pol)
@@ -511,7 +516,9 @@ func (m *Manager) validateWorkflowStep(run *Run, stepKey string, params map[stri
 			return invalidf("featurefinder parameters: %v", err)
 		}
 	case WorkflowStepQC:
-		// QC reads consensus artifacts directly; nothing to validate here.
+		if _, _, err := parseConsensusFilterParams(params); err != nil {
+			return err
+		}
 	case WorkflowStepAssociation:
 		req, err := workflowAssociateRequest(&target, params)
 		if err != nil {
@@ -664,6 +671,20 @@ func (m *Manager) executeWorkflowStepAsync(runID, stepKey string, attempt int, a
 			runErr = err
 		case WorkflowStepQC:
 			_, _, runErr = computeQCAssessment(run)
+			if runErr != nil {
+				return
+			}
+			polarities, err := workflowActivePolarities(run)
+			if err != nil {
+				runErr = err
+				return
+			}
+			for _, pol := range polarities {
+				if err := m.applyQCFilter(run, pol, params); err != nil {
+					runErr = fmt.Errorf("polarity %s: %w", pol, err)
+					return
+				}
+			}
 		case WorkflowStepAssociation:
 			req, err := workflowAssociateRequest(run, params)
 			if err == nil {

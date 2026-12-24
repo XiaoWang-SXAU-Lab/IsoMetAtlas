@@ -36,11 +36,17 @@ UI; the old precomputed reference workspace (`#/step/:id`) is explicitly marked
        annotation + curation, search/presets/sorts/pagination/detail).
     3. `WorkbenchQcStep.vue` — `GET /api/runs/{id}/qc` summary: feature/sample
        counts, per-sample detected/missingness/intensity table, detection bar
-       chart, QC replicate status, blank signal metrics, explicit boundaries.
+       chart, QC replicate status, blank signal metrics, explicit boundaries;
+       plus QC filter preset preview/applied status (`GET
+       /api/runs/{id}/qc/filter-preview`, `qc.filtered`): 4 cards, drop-by-rule
+       chart, effective thresholds and filtered-consensus artifacts.
     4. `LiveRunResults.vue` + `LiveEvidenceBrowser.vue` — assignment quality
        filter, ambiguous/shared highlighting, CSV/Parquet assignment browser and
        Parquet browser.
-    5. `LiveRunResults.vue` — isotope pairing and MS2 mirror summaries/charts.
+    5. `LiveRunResults.vue` + `LivePairingView.vue` — isotope pairing and MS2
+       mirror summaries/charts plus filtered/searchable/paginated pair & mirror
+       evidence table (evidence class, pair status, mirror status, cosine,
+       matched fraction, shift/sample/scan, flags).
     6. `LiveNetworkView.vue` — network cards, charts, component graph, node
        details and filtered/paged edge table.
     7. `LiveAnnotationView.vue` + `LiveLibraryReview.vue` +

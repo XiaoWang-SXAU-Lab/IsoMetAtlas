@@ -352,7 +352,20 @@ the existing job builders and immutable RunDir artifacts.
 - QC (`qc_assessment`) computes real metrics from consensus TSV: per-sample
   detected/missingness/median intensity, QC replicate CV/correlation only
   when ≥2 QC samples exist (otherwise explicit `not_computable`), descriptive
-  blank signal/ratio; writes `qc/qc-summary.json`; does not filter features.
+  blank signal/ratio; writes `qc/qc-summary.json`. Optional
+  `params.filter.preset` (11 presets matching `scripts/filter_consensus.py`,
+  plus explicit threshold overrides) writes `qc/filtered/<pol>/filtered-consensus.tsv`,
+  `filter-audit.csv`, `filter-summary.json`; the original consensus is kept,
+  downstream isotope/mirror/network/library steps and Feature Explorer use the
+  filtered consensus when present (`activeConsensusPath`), and QC artifacts
+  include `qc/filtered` for hashing. `GET /api/runs/{id}/qc/filter-preview`
+  previews counts without writing; `GET /api/runs/{id}/qc` returns applied
+  `filtered` summaries.
+- `GET /api/runs/{id}/pairing?polarity=&q=&evidence_class=&pair_status=&mirror_status=&offset=&limit=`
+  serves pair + mirror evidence rows joined from `isotope` and `mirror`
+  artifacts with counts, filters, search, supported-first sorting, pagination
+  and mirror-unavailable warnings. UI: `LivePairingView.vue` in Step 5.
+  Details: `docs/qc-filter-and-pairing-20261224.md`.
 - Step output hashes recursively hash artifact files (path/size/SHA-256);
   input hash combines prior approved output hashes; revisions create a new
   run directory and rerun steps (design approval inherited only when the
@@ -475,8 +488,11 @@ that has already exited is ignored.
   calibration, RT-model annotation, versioned multi-run library releases,
   and live annotation/network step views (MS2 mirrors + component graph),
   plus the P0.1 gated workflow backend, P0.2 unified Live Workbench UI
-  (`#/workbench`), release-edition demo isolation (`web-release-dist`), and
-  P1 Feature Explorer (`GET /api/runs/{id}/features[/{index}]`).
-- Still later: authentication/multi-tenancy, deeper QC/pairing step views,
-  parameterized filter presets, independently benchmarked FDR/RT models, bulk
-  review UX, and desktop installers.
+  (`#/workbench`), release-edition demo isolation (`web-release-dist`),
+  P1 Feature Explorer (`GET /api/runs/{id}/features[/{index}]`), and P1
+  parameterized QC filter presets + pairing evidence view
+  (`docs/qc-filter-and-pairing-20261224.md`).
+- Still later (P2): authentication/multi-tenancy, deterministic audit/review
+  pack export, AI summary placeholder, independently benchmarked FDR/RT
+  models, bulk review UX, desktop installers and PostgreSQL compose build/up
+  verification.

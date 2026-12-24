@@ -24,9 +24,10 @@ normalizes to `#/workbench`).
   current step state, step params, run/retry/stop/revision, reviewer/actor.
 - Main: 7-step navigator + step content:
   design (`WorkbenchDesignStep.vue`), features (`LiveRunResults` +
-  `FeatureExplorer`), QC (`WorkbenchQcStep.vue`), association (`LiveRunResults` +
-  `LiveEvidenceBrowser`), isotope/mirror (`LiveRunResults`), network
-  (`LiveNetworkView`), annotation/release (`LiveAnnotationView`,
+  `FeatureExplorer`), QC (`WorkbenchQcStep.vue` with sidebar filter preset
+  preview/apply), association (`LiveRunResults` + `LiveEvidenceBrowser`),
+  isotope/mirror (`LiveRunResults` + `LivePairingView` pair & mirror table),
+  network (`LiveNetworkView`), annotation/release (`LiveAnnotationView`,
   `LiveLibraryReview`, `LiveLibraryRelease`). Review bar approves/requests
   revision with required note; approved steps unlock the next.
 - `#/` — homepage; primary CTAs open Live Workbench, legacy demo is secondary.
@@ -201,6 +202,16 @@ workbench topbar and directly at `#/backend` (aliases `#/live`, `#/projects`).
   kind/component-type charts, component selector, interactive ECharts
   component graph (clickable nodes), component/node detail grids and a
   filtered/paginated edge table (kind/status) with core edges highlighted.
+- **QC filter preset preview**: `GET /api/runs/{id}/qc/filter-preview?polarity=&preset=`
+  shows per-polarity features-in/out, dropped-by-rule chart and intensity floor
+  for the sidebar preset; changing the select on an approved QC step previews
+  the hypothetical result without altering the applied filter.
+- **pairing evidence view** (`LivePairingView.vue`, Step 5 below
+  `LiveRunResults`): `GET /api/runs/{id}/pairing` joins isotope pairs with
+  mirror rows; 4 count cards, search (250 ms debounce), evidence-class /
+  pair-status / mirror-status filters, reset, 50-row pagination and a table
+  with cosine/matched fraction/shift/sample-scan/flags. Supported mirror rows
+  sort first; missing mirror artifacts show a warning instead of fake zeros.
 - **feature explorer** (`FeatureExplorer.vue`, Step 2 below
   `LiveRunResults`): `GET /api/runs/{id}/features` per-feature union of
   consensus, assignment MS2 scans, isotope/mirror pairs, network

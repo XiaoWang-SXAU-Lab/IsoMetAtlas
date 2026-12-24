@@ -1,5 +1,93 @@
 # 开发交接 · 2026-12-02
 
+## 2026-12-24 P1 收尾：QC 过滤预设 + pairing 逐步视图
+
+- 范围：完成 P1 剩余两项——参数化 feature 过滤预设（此前 QC 只评估不删
+  feature）与更深的 QC/pairing 逐步视图。
+- 后端过滤引擎（`backend/internal/jobs/consensus_filter.go`）：
+  - Go 版 `scripts/filter_consensus.py`：11 个 preset（与 Python 同名同阈值：
+    `full/labeled/labeled-no-blank/labeled-qc/labeled-qc-no-blank/
+    labeled-qc-ratio/labeled-qc-no-blank-int25/bio-qc/bio-qc-no-blank/
+    c12-no-blank/c12-qc-no-blank`，后两个标记 legacy-only），支持显式阈值
+    override；blank featureXML 只取 featureList 直接子 feature，支持
+    ISO-8859-1 声明（OpenMS 默认写法）。
+  - `qc_assessment` step 接受 `params.filter = {preset, ...overrides}`；
+    `full`/空为 no-op 不写过滤产物；非 full 写
+    `qc/filtered/<pol>/{filtered-consensus.tsv, filter-audit.csv,
+    filter-summary.json}`（审计含 input→output index 与每规则 pass flag）。
+    `labeled-qc-no-blank-int25` 在 base-passing features 上算 q25，等价 Python
+    两阶段。
+  - `activeConsensusPath(run, pol)`：存在 filtered-consensus 时 downstream
+    (`isotope_mirror`/`feature_network`/`annotation_release` 的 library match)
+    与 Feature Explorer 都改用 filtered-consensus（Feature Explorer stamp 与
+    artifacts `consensus_filtered` 同步更新）；原始 `consensus/<pol>.tsv`
+    永不修改。QC step artifacts 在有过滤时包含 `qc/filtered` 目录，
+    output hash/下游继承 hash 覆盖过滤产物。
+  - 新 API `GET /api/runs/{id}/qc/filter-preview?polarity=&preset=`
+    （不落盘预览；缺失 consensus/blank 返回 `available:false+reason`；full 走
+    快速计数路径）；`GET /api/runs/{id}/qc` 新增 `filtered` map（applied
+    filter-summary.json）；`qc-summary.json` 仍描述未过滤 consensus 并更新
+    note/limits 说明。
+  - 新 API `GET /api/runs/{id}/pairing?polarity=&q=&evidence_class=&
+    pair_status=&mirror_status=&offset=&limit=`：读 isotope pairs + mirror
+    join；支持搜索、evidence_class/pair_status/mirror_status 精确过滤、
+    supported-first→clean→index 排序、分页（50/页，max 200）、counts；
+    mirror 缺失时 available:true + mirror_available:false + warnings；pairs
+    缺失 available:false。
+  - 测试：`consensus_filter_test.go`（QCFraction/blank ratio+subordinate/
+    ISO-8859-1/preset parsing/preview+apply/active consensus/downstream request
+    paths/Feature Explorer filtered/full noop）、`pairing_view_test.go`
+    （counts/sort/filters/search/page/missing mirror/pairs）；API 断言新增
+    filter-preview & pairing endpoints。
+- 前端：
+  - 新 `web/src/workbench/qcFilterPresets.js`（11 个 preset 的 label/detail）。
+  - `LiveWorkbench.vue`：QC 侧栏新增 `Feature filter preset` select
+    （aria-label `QC feature filter preset`），`syncFormsForStep` 恢复
+    `params.filter.preset`，`buildStepParams` 发送 `{filter:{preset}}`。
+  - `WorkbenchQcStep.vue`：新增 QC filter preview 面板（在 QC 未跑时也显示）：
+    applied chip（读 `qc.filtered`）、每 polarity 4 cards（preset/features/
+    intensity floor/blank filter）、非零 drop-by-rule 横向 ECharts bar、
+    Preview only 说明、effective thresholds details；侧栏改 preset 时预览
+    更新（applied 不变，已 approved 需 Apply params as new revision）。
+  - 新 `web/src/backend/LivePairingView.vue`（Step 5 isotope_mirror 下方）：
+    4 张 cards、warnings、搜索（250ms debounce）、evidence/pair/mirror
+    select、reset、50 行分页 14 列表格；390px table wrapper 独立横向滚动。
+  - `api.js`：`getQcFilterPreview` / `getRunPairing`。
+- 验证（本机 macOS build root）：
+  - `go test ./...` / `go vet ./...` pass；`bash web/build.sh`：26 tests pass，
+    dev+release build + release isolation scan OK。
+  - 与 Python `filter_consensus.py` 在既有真实 62,287-feature run 上逐项一致：
+    `labeled-no-blank` 50,309（dropped 11,978）；`labeled-qc-no-blank` 16,006；
+    `labeled-qc-no-blank-int25` 12,004 / q25 830,779.96（两阶段一致）。
+  - 真实 gated QA run（`run-20261224-152327-13d`，4 个真实 neg 样本，native
+    OpenMS 3.6.0 + MoNA/KEGG-gmx；QA 后已清理）：QC 用 `labeled-no-blank`
+    62,287→50,309，QC artifacts 含 `qc/filtered`；后面所有 downstream job
+    request 的 consensus 均为 `qc/filtered/neg/filtered-consensus.tsv`；
+    Feature Explorer `consensus_filtered:true`、total 50,309；pairs 17,548
+    （clean 12,638 / candidate 4,910；status best 4,602 / candidate 10,818 /
+    ambiguous 2,128；mirror 36 supported / 62 ambiguous-heavy / 14
+    hypothesis-ambiguous / 182 weak / 524 rejected / 16,730 no_ms2）；network
+    28,325 edges/50,309 nodes；library 629 spectrum / 7,462 compound rows。
+  - Playwright 1440×1000：QC UI applied chip `62,287 → 50,309`、4 cards、
+    drop chart canvas；侧栏改 `labeled-qc-no-blank` 预览显示 `16,006 of
+    62,287 · dropped 46,281 (74.3%)`、applied 仍为 `labeled-no-blank`、
+    revise 按钮存在；Features tab 显示 50,309；Pairing UI 初始 17,548 rows /
+    50 rows，`supported` 过滤 36 行、`clean` 12,638、search `2447` 63 行
+    （首行 2447→14211，cosine 0.735）、下一页 `51–100 of 17,548`；0 error。
+  - 390×844：QC filter panel 与 pairing 均 `scrollWidth=clientWidth=390`
+    （pair table wrapper 独立滚动），0 error。
+  - release bundle 冒烟：QC applied+chart、pairing cards/rows 正常、无 legacy
+    内容、0 error。
+  - QA run/jobs/workflow/logs 已清理；保留 legacy run
+    `run-20261224-073708-e5e`；8080 API 已切回最新 binary + dev `web-dist`
+    （PID 96516）。
+- 残留/下一步（P2）：
+  - 确定性 audit/review pack 导出、AI 摘要占位（仅确定性证据后）、桌面打包
+    （macOS dmg，用 `web-release-dist`）、PostgreSQL compose 实际 build/up
+    验证、auth/多租户、项目/run 删除 UI、独立 benchmark FDR/RT 模型。
+  - 过滤阈值仍是探索性候选证据预处理，不是 identity/FDR/library admission；
+    以后可用 held-out 数据调参。
+
 ## 2026-12-24 P1 Feature Explorer（Feature Evidence）
 
 - 范围：按 roadmap 推进 P1 Feature Evidence：逐 consensus feature 聚合

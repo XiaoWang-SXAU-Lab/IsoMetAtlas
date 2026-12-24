@@ -697,7 +697,7 @@ func (m *Manager) RunAnnotationCandidate(runID, polarity, requestType, featureIn
 	if len(scans) == 0 {
 		warnings = append(warnings, fmt.Sprintf("no best-owner assignments found for sample %s at feature m/z %.4f / RT %.1f s", sample, queryMZ, queryRT))
 	}
-	consensusPath := jobStringValue(job, "consensus", filepath.Join(run.RunDir, "consensus", pol+".tsv"))
+	consensusPath := jobStringValue(job, "consensus", activeConsensusPath(run, pol))
 	mapPaths := readConsensusMap(consensusPath)
 	rawMzML, hasMap := mapPaths[strings.ToLower(sample)]
 	if !hasMap {

@@ -4,21 +4,140 @@ import { PhArrowClockwise, PhWarningCircle } from '@phosphor-icons/vue'
 import ChartCard from '../components/charts/ChartCard.vue'
 import { api } from '../api'
 import { baseGrid, categoryAxis, chartTheme, tooltip, valueAxis } from '../charts/theme'
+import { qcFilterPresetMeta } from './qcFilterPresets'
 
 const props = defineProps({
   run: { type: Object, default: null },
   workflow: { type: Object, default: null },
+  filterPreset: { type: String, default: 'full' },
 })
 
 const loading = ref(false)
 const error = ref('')
 const qc = ref(null)
+const preview = ref({})
+const previewLoading = ref(false)
+const previewError = ref('')
 let seq = 0
+let previewSeq = 0
 
 const qcStep = computed(() => props.workflow?.steps?.find((step) => step.step_key === 'qc_assessment') || null)
 const available = computed(() => Boolean(qc.value?.available))
 const summary = computed(() => qc.value?.summary || null)
 const polarities = computed(() => Object.entries(summary.value?.polarities || {}))
+const selectedPresetMeta = computed(() => qcFilterPresetMeta(props.filterPreset))
+const previewPolarities = computed(() => {
+  const config = String(props.run?.config?.polarity || '').toLowerCase()
+  if (config === 'both') return ['neg', 'pos']
+  if (config === 'neg' || config === 'pos') return [config]
+  return ['neg', 'pos']
+})
+const previewRows = computed(() =>
+  previewPolarities.value
+    .map((pol) => ({ pol, data: preview.value[pol] || null }))
+    .filter((entry) => entry.data),
+)
+const appliedFilters = computed(() => Object.entries(qc.value?.filtered || {}))
+
+async function loadPreview() {
+  if (!props.run?.id) return
+  const requestId = ++previewSeq
+  previewLoading.value = true
+  previewError.value = ''
+  try {
+    const entries = await Promise.all(
+      previewPolarities.value.map(async (pol) => [
+        pol,
+        await api.getQcFilterPreview(props.run.id, {
+          polarity: pol,
+          preset: props.filterPreset || 'full',
+        }),
+      ]),
+    )
+    if (requestId !== previewSeq) return
+    const next = {}
+    for (const [pol, result] of entries) next[pol] = result
+    preview.value = next
+  } catch (err) {
+    if (requestId !== previewSeq) return
+    preview.value = {}
+    previewError.value = String(err?.message || err)
+  } finally {
+    if (requestId === previewSeq) previewLoading.value = false
+  }
+}
+
+function activeThresholds(filterSummary) {
+  const options = filterSummary?.options || {}
+  const items = []
+  if (options.min_qc_fraction > 0) items.push(`QC fraction ≥ ${options.min_qc_fraction}`)
+  if (options.min_c12_fraction > 0) items.push(`C12 fraction ≥ ${options.min_c12_fraction}`)
+  if (options.min_c13_fraction > 0) items.push(`C13 fraction ≥ ${options.min_c13_fraction}`)
+  if (options.min_labeled_group_fraction > 0) items.push(`Labeled-group fraction ≥ ${options.min_labeled_group_fraction}`)
+  if (options.min_biological_fraction > 0) items.push(`Biological fraction ≥ ${options.min_biological_fraction}`)
+  if (options.min_bio_median_intensity > 0) items.push(`Biological median intensity ≥ ${fmtInt(options.min_bio_median_intensity)}`)
+  if (options.min_bio_median_quantile > 0) items.push(`Biological median intensity ≥ q${Math.round(options.min_bio_median_quantile * 100)}`)
+  if (options.max_blank_fraction < 1) items.push(`Blank hit fraction ≤ ${options.max_blank_fraction}`)
+  if (options.max_blank_ratio !== null && options.max_blank_ratio !== undefined) items.push(`Blank ratio ≤ ${options.max_blank_ratio}`)
+  if (filterSummary?.blank_featurexml?.length) items.push(`Blank match: ${options.blank_mz_tol_ppm} ppm / ${options.blank_rt_tol_seconds} s · ${filterSummary.blank_featurexml.length} blank file${filterSummary.blank_featurexml.length === 1 ? '' : 's'}`)
+  return items
+}
+
+function droppedTotal(filterSummary) {
+  return Number(filterSummary?.counts?.dropped_by_filter?.any || 0)
+}
+
+function droppedShare(filterSummary) {
+  const featuresIn = Number(filterSummary?.counts?.features_in || 0)
+  return featuresIn > 0 ? droppedTotal(filterSummary) / featuresIn : 0
+}
+
+function blankSummary(filterSummary) {
+  const options = filterSummary?.options || {}
+  if (options.max_blank_fraction < 1) return `no blank hit (> ${options.max_blank_fraction})`
+  if (options.max_blank_ratio !== null && options.max_blank_ratio !== undefined) return `blank ratio ≤ ${options.max_blank_ratio}`
+  return 'disabled'
+}
+
+function filterDropOption(pol, filterSummary) {
+  const drops = filterSummary?.counts?.dropped_by_filter || {}
+  const keys = ['qc_fraction', 'labeled_group_fraction', 'biological_fraction', 'c12_fraction', 'c13_fraction', 'intensity', 'blank_fraction', 'blank_ratio']
+  const labels = []
+  const values = []
+  for (const key of keys) {
+    const value = Number(drops[key] || 0)
+    if (!value) continue
+    labels.push(key.replace(/_/g, ' '))
+    values.push(value)
+  }
+  if (!labels.length) return null
+  return {
+    animationDuration: 400,
+    grid: baseGrid({ top: 8, bottom: 28, left: 132, right: 44 }),
+    tooltip: tooltip({ trigger: 'axis', axisPointer: { type: 'shadow' } }),
+    xAxis: valueAxis({
+      min: 0,
+      name: 'Features dropped',
+      nameTextStyle: { color: chartTheme.muted, fontSize: 9 },
+      splitNumber: 3,
+      axisLabel: { color: chartTheme.muted, fontSize: 9, fontFamily: "'Fira Code Variable', monospace" },
+    }),
+    yAxis: categoryAxis({
+      data: labels,
+      axisLabel: { color: chartTheme.inkSoft, fontSize: 9.5 },
+    }),
+    series: [
+      {
+        name: 'Dropped features',
+        type: 'bar',
+        barMaxWidth: 14,
+        itemStyle: { color: chartTheme.rose, borderRadius: [0, 3, 3, 0] },
+        label: { show: true, position: 'right', color: chartTheme.muted, fontSize: 9, fontFamily: "'Fira Code Variable', monospace" },
+        data: values,
+      },
+    ],
+  }
+}
 
 async function loadQc() {
   if (!props.run?.id) return
@@ -115,6 +234,12 @@ function detectionOption(polSummary) {
     ],
   }
 }
+
+watch(
+  () => [props.run?.id, props.filterPreset, previewPolarities.value.join('|')],
+  () => loadPreview(),
+  { immediate: true },
+)
 
 watch(
   () => [props.run?.id, qcStep.value?.state, qcStep.value?.attempt],
@@ -221,6 +346,105 @@ watch(
         </ul>
       </div>
     </template>
+
+    <section class="wb-panel qc-filter-panel" aria-labelledby="qc-filter-preview-title">
+      <header class="qc-filter-head">
+        <div>
+          <p class="wb-kicker">QC filter preset preview</p>
+          <h4 id="qc-filter-preview-title">{{ selectedPresetMeta.label }}</h4>
+          <p>{{ selectedPresetMeta.detail }}</p>
+        </div>
+        <button class="btn btn-soft" type="button" :disabled="previewLoading" @click="loadPreview">
+          <PhArrowClockwise :size="13" weight="bold" :class="{ spin: previewLoading }" aria-hidden="true" /> Refresh preview
+        </button>
+      </header>
+
+      <p v-if="appliedFilters.length" class="qc-applied">
+        <span class="qc-applied-label">Applied at QC run:</span>
+        <span v-for="[pol, filterSummary] in appliedFilters" :key="pol" class="pill tone-ok">
+          {{ pol }} · {{ filterSummary.preset }} · {{ fmtInt(filterSummary.counts.features_in) }} → {{ fmtInt(filterSummary.counts.features_out) }} features
+        </span>
+      </p>
+
+      <p v-if="previewError" class="wb-error" role="alert">
+        <PhWarningCircle :size="15" weight="fill" aria-hidden="true" /> Could not preview filter preset: {{ previewError }}
+      </p>
+      <p v-else-if="previewLoading && !previewRows.length" class="wb-empty">Computing filter preview against the consensus table…</p>
+      <p v-else-if="!previewRows.length" class="wb-empty">Consensus features are not available yet; approve/run Step 2 first.</p>
+
+      <div v-for="entry in previewRows" :key="entry.pol" class="qc-preview-block">
+        <p v-if="!entry.data.available" class="wb-empty">
+          <strong>{{ entry.pol }} preview unavailable.</strong>
+          <span>{{ entry.data.reason }}</span>
+        </p>
+        <template v-else>
+          <div class="qc-stats">
+            <article class="qc-stat">
+              <span>Preset / polarity</span>
+              <strong class="mono">{{ entry.data.preset }} · {{ entry.pol }}</strong>
+              <small>{{ entry.data.summary.counts.invalid_rows }} malformed row(s) preserved; unfiltered consensus is never modified.</small>
+            </article>
+            <article class="qc-stat">
+              <span>Features after filter</span>
+              <strong class="mono">{{ fmtInt(entry.data.summary.counts.features_out) }}</strong>
+              <small>
+                of {{ fmtInt(entry.data.summary.counts.features_in) }} ·
+                dropped {{ fmtInt(droppedTotal(entry.data.summary)) }} ({{ fmtPct(droppedShare(entry.data.summary)) }})
+              </small>
+            </article>
+            <article class="qc-stat">
+              <span>Intensity floor</span>
+              <strong class="mono">{{ entry.data.summary.intensity_threshold.effective_floor > 0 ? fmtIntensity(entry.data.summary.intensity_threshold.effective_floor) : 'None' }}</strong>
+              <small v-if="entry.data.summary.intensity_threshold.quantile_value > 0">q{{ Math.round((entry.data.summary.options.min_bio_median_quantile || 0) * 100) }} quantile {{ fmtIntensity(entry.data.summary.intensity_threshold.quantile_value) }} · {{ fmtInt(entry.data.summary.intensity_threshold.positive_biological_medians) }} positive medians</small>
+              <small v-else>No biological median intensity threshold.</small>
+            </article>
+            <article class="qc-stat">
+              <span>Blank filter</span>
+              <strong class="mono">{{ blankSummary(entry.data.summary) }}</strong>
+              <small>
+                {{ entry.data.summary.blank_featurexml?.length || 0 }} blank featureXML file(s)
+                <template v-if="entry.data.summary.blank_featurexml?.length"> · {{ entry.data.summary.options.blank_mz_tol_ppm }} ppm / {{ entry.data.summary.options.blank_rt_tol_seconds }} s</template>
+              </small>
+            </article>
+          </div>
+
+          <div class="qc-filter-detail">
+            <ChartCard
+              v-if="filterDropOption(entry.pol, entry.data.summary)"
+              :title="`Dropped features by rule · ${entry.pol}`"
+              subtitle="Preview counts per filter rule; rules can overlap, so bars are not additive."
+              :option="filterDropOption(entry.pol, entry.data.summary)"
+              height="220px"
+              :zoomable="false"
+              :chart-aria-label="`Dropped feature counts by filter rule for ${entry.pol}`"
+            />
+            <p v-else class="qc-no-drops">No features would be dropped by this preset.</p>
+            <div class="qc-filter-notes">
+              <p>
+                <strong>Preview only.</strong>
+                Run this QC step to write <code>qc/filtered/{{ entry.pol }}/filtered-consensus.tsv</code>,
+                <code>filter-audit.csv</code> and <code>filter-summary.json</code>. Downstream steps then use the
+                filtered consensus view; the original Step 2 consensus remains intact.
+              </p>
+              <details v-if="activeThresholds(entry.data.summary).length">
+                <summary>Effective thresholds ({{ activeThresholds(entry.data.summary).length }})</summary>
+                <ul>
+                  <li v-for="item in activeThresholds(entry.data.summary)" :key="item">{{ item }}</li>
+                </ul>
+              </details>
+              <details>
+                <summary>Dropped by rule (overlapping counts)</summary>
+                <ul>
+                  <li v-for="[key, value] in Object.entries(entry.data.summary.counts.dropped_by_filter || {})" :key="key">
+                    {{ key.replace(/_/g, ' ') }}: {{ fmtInt(value) }}
+                  </li>
+                </ul>
+              </details>
+            </div>
+          </div>
+        </template>
+      </div>
+    </section>
   </div>
 </template>
 
@@ -258,9 +482,24 @@ watch(
 .pill.tone-muted { background: var(--surface-sunken); color: var(--muted); }
 .qc-limits h4 { color: var(--ink-soft); font-size: 10px; font-weight: 650; letter-spacing: 0.03em; text-transform: uppercase; }
 .qc-limits ul { margin: 6px 0 0; padding-left: 16px; color: var(--muted); font-size: 10px; line-height: 1.55; }
+.qc-filter-panel { display: flex; flex-direction: column; gap: 10px; }
+.qc-filter-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.qc-filter-head h4 { margin: 2px 0 0; color: var(--ink-strong); font-size: 12px; font-weight: 650; }
+.qc-filter-head p:last-child { margin: 3px 0 0; color: var(--muted); font-size: 10px; line-height: 1.45; max-width: 80ch; }
+.qc-filter-head .btn { min-height: 28px; font-size: 10px; }
+.qc-applied { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 0; color: var(--muted); font-size: 10px; }
+.qc-applied-label { font-weight: 650; color: var(--ink-soft); }
+.qc-preview-block { display: flex; flex-direction: column; gap: 8px; }
+.qc-filter-detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: start; }
+.qc-filter-notes { display: flex; flex-direction: column; gap: 5px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-muted); color: var(--muted); font-size: 10px; line-height: 1.5; }
+.qc-filter-notes p { margin: 0; }
+.qc-filter-notes strong { color: var(--ink-soft); }
+.qc-filter-notes details summary { cursor: pointer; color: var(--ink-soft); font-weight: 600; }
+.qc-filter-notes details ul { margin: 5px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 2px; }
+.qc-no-drops { margin: 0; padding: 11px 12px; border: 1px dashed var(--line-strong); border-radius: 8px; color: var(--muted); font-size: 10.5px; }
 .muted { color: var(--faint); font-weight: 400; }
 .spin { animation: qc-spin 0.9s linear infinite; }
 @keyframes qc-spin { to { transform: rotate(360deg); } }
-@media (max-width: 1150px) { .qc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .qc-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1150px) { .qc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .qc-grid, .qc-filter-detail { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 620px) { .qc-head { flex-direction: column; } .qc-stats { grid-template-columns: minmax(0, 1fr); } }
 </style>

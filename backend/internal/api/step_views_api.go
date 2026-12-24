@@ -71,6 +71,40 @@ func (s *Server) runQC(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, data)
 }
 
+func (s *Server) runQCFilterPreview(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	data, err := s.manager.PreviewQCFilter(r.PathValue("id"), q.Get("polarity"), q.Get("preset"))
+	if err != nil {
+		writeMappedError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, data)
+}
+
+func (s *Server) runPairing(w http.ResponseWriter, r *http.Request) {
+	offset, err := queryInt(r, "offset", 0, 0, 1<<30)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	limit, err := queryInt(r, "limit", 50, 1, 200)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	q := r.URL.Query()
+	data, err := s.manager.RunPairing(r.PathValue("id"), jobs.PairingFilter{
+		Polarity: q.Get("polarity"), Q: q.Get("q"), EvidenceClass: q.Get("evidence_class"),
+		PairStatus: q.Get("pair_status"), MirrorStatus: q.Get("mirror_status"),
+		Offset: offset, Limit: limit,
+	})
+	if err != nil {
+		writeMappedError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, data)
+}
+
 func (s *Server) runFeatures(w http.ResponseWriter, r *http.Request) {
 	offset, err := queryInt(r, "offset", 0, 0, 1<<30)
 	if err != nil {

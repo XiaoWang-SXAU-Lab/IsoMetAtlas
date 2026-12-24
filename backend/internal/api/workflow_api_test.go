@@ -211,6 +211,34 @@ func TestWorkflowGatedRunAPI(t *testing.T) {
 	if status, _ := doJSONRequest(t, "GET", ts.URL+"/api/runs/run-missing/features", nil); status != 404 {
 		t.Fatalf("expected 404 features for unknown run, got %d", status)
 	}
+	// Pairing/mirror evidence table endpoint.
+	if status, pairing := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/pairing?polarity=neg", nil); status != 200 || pairing["available"] != true {
+		t.Fatalf("pairing endpoint failed: %d %v", status, pairing)
+	}
+	if status, _ := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/pairing?limit=999", nil); status != 400 {
+		t.Fatalf("expected 400 invalid pairing limit, got %d", status)
+	}
+	if status, _ := doJSONRequest(t, "GET", ts.URL+"/api/runs/run-missing/pairing", nil); status != 404 {
+		t.Fatalf("expected 404 pairing for unknown run, got %d", status)
+	}
+	// QC filter preset preview endpoint.
+	status, previewResp := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/qc/filter-preview?polarity=neg&preset=full", nil)
+	if status != 200 || previewResp["available"] != true {
+		t.Fatalf("QC filter preview failed: %d %v", status, previewResp)
+	}
+	previewSummary := previewResp["summary"].(map[string]any)
+	if previewSummary["counts"].(map[string]any)["features_in"].(float64) != 1 {
+		t.Fatalf("unexpected QC filter preview summary: %v", previewSummary)
+	}
+	if status, blankPreview := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/qc/filter-preview?polarity=neg&preset=labeled-no-blank", nil); status != 200 || blankPreview["available"] != false || blankPreview["reason"] == nil {
+		t.Fatalf("blank-requiring preset should report unavailable without blanks: %d %v", status, blankPreview)
+	}
+	if status, _ := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/qc/filter-preview?preset=bogus", nil); status != 400 {
+		t.Fatalf("expected 400 invalid QC filter preset, got %d", status)
+	}
+	if status, _ := doJSONRequest(t, "GET", ts.URL+"/api/runs/run-missing/qc/filter-preview", nil); status != 404 {
+		t.Fatalf("expected 404 QC filter preview for unknown run, got %d", status)
+	}
 	// Revise step 2 -> child revision with inherited design, old run stale.
 	status, child := doJSONRequest(t, "POST", ts.URL+"/api/runs/"+runID+"/revise", map[string]any{
 		"step_key": "features_consensus", "reviewer": "qa", "note": "revise threshold",

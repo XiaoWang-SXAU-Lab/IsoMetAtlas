@@ -6,6 +6,27 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
 
 ### Added
 
+- **Parameterized QC filter presets + pairing evidence view (P1)** (2026-12-24):
+  Go consensus filter engine matching `scripts/filter_consensus.py` (11
+  presets: full/labeled/labeled-no-blank/labeled-qc/labeled-qc-no-blank/
+  labeled-qc-ratio/labeled-qc-no-blank-int25/bio-qc/bio-qc-no-blank/
+  c12-no-blank/c12-qc-no-blank, explicit threshold overrides, blank
+  featureXML matching, audit CSV + filtered consensus + summary). QC step
+  accepts `params.filter.preset`; non-full presets write
+  `qc/filtered/<pol>/…` while keeping the original consensus intact and
+  downstream isotope/mirror/network/library steps + Feature Explorer use the
+  filtered view. New `GET /api/runs/{id}/qc/filter-preview` previews counts
+  without writing; `GET /api/runs/{id}/qc` exposes applied `filtered`
+  summaries. QC step UI gets an applied-filter chip, per-polarity preview
+  cards, drop-by-rule bar chart and effective thresholds, with the preset
+  selector in the Live Workbench sidebar. New `GET /api/runs/{id}/pairing`
+  and `LivePairingView.vue` add a filtered/searchable/paginated pair & mirror
+  table (counts, supported-first sorting, mirror availability warning) to the
+  isotope/mirror step. Verified by Go/API tests, exact Python parity on
+  62,287 features (labeled-no-blank 50,309; labeled-qc-no-blank 16,006;
+  int25 12,004/q25 830,779.96), real gated filtered run (downstream jobs
+  requested the filtered consensus; 17,548 pair rows), 1440/390 px browser QA
+  and release-bundle smoke. Details: `docs/qc-filter-and-pairing-20261224.md`.
 - **Feature Explorer (P1 feature evidence)** (2026-12-24): new
   `GET /api/runs/{id}/features` and `GET /api/runs/{id}/features/{index}`
   endpoints plus `FeatureExplorer.vue` in the Live Workbench features step.

@@ -362,7 +362,7 @@ func sampleMetadataByStem(run *Run, pol string) map[string]pipelineManifestSampl
 }
 
 func parseExplorerConsensus(run *Run, pol string) ([]*featureExplorerFeature, error) {
-	path := filepath.Join(run.RunDir, "consensus", pol+".tsv")
+	path := activeConsensusPath(run, pol)
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -984,7 +984,10 @@ func buildFeatureExplorerIndex(m *Manager, run *Run, pol string, job *Job) (*fea
 		return nil, fmt.Errorf("parse consensus: %w", err)
 	}
 	warnings := make([]string, 0)
-	artifacts := map[string]any{"consensus": true}
+	artifacts := map[string]any{
+		"consensus":          true,
+		"consensus_filtered": activeConsensusPath(run, pol) != filepath.Join(run.RunDir, "consensus", pol+".tsv"),
+	}
 	loadExplorerIsotopeTables(run, pol, features)
 	pairCount, mirrorCount := parseExplorerPairs(run, pol, features, &warnings)
 	artifacts["isotope_pairs"] = pairCount
@@ -1362,6 +1365,7 @@ func featureExplorerAssignmentsStamp(dir string) string {
 
 func featureExplorerStamp(run *Run, pol string, job *Job) string {
 	paths := []string{
+		activeConsensusPath(run, pol),
 		filepath.Join(run.RunDir, "consensus", pol+".tsv"),
 		filepath.Join(run.RunDir, "isotope", pol, "light-heavy-pairs.csv"),
 		filepath.Join(run.RunDir, "isotope", pol, "isotopes.csv"),
@@ -1424,7 +1428,7 @@ func (m *Manager) RunFeatureExplorer(runID string, filter FeatureExplorerFilter)
 		return nil, err
 	}
 	out := map[string]any{"run_id": runID, "polarity": pol, "available": false}
-	if _, err := os.Stat(filepath.Join(run.RunDir, "consensus", pol+".tsv")); err != nil {
+	if _, err := os.Stat(activeConsensusPath(run, pol)); err != nil {
 		out["reason"] = "Consensus features are not available for this run and polarity yet."
 		return out, nil
 	}
@@ -1506,7 +1510,7 @@ func (m *Manager) RunFeatureExplorerDetail(runID string, featureIndex int, polar
 		return nil, err
 	}
 	out := map[string]any{"run_id": runID, "polarity": pol, "available": false}
-	if _, err := os.Stat(filepath.Join(run.RunDir, "consensus", pol+".tsv")); err != nil {
+	if _, err := os.Stat(activeConsensusPath(run, pol)); err != nil {
 		out["reason"] = "Consensus features are not available for this run and polarity yet."
 		return out, nil
 	}

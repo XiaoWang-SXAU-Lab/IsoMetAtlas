@@ -13,9 +13,11 @@ import {
 import { api } from '../api'
 import WorkbenchDesignStep from './WorkbenchDesignStep.vue'
 import WorkbenchQcStep from './WorkbenchQcStep.vue'
+import { QC_FILTER_PRESETS } from './qcFilterPresets'
 import LiveRunResults from '../backend/LiveRunResults.vue'
 import LiveEvidenceBrowser from '../backend/LiveEvidenceBrowser.vue'
 import LiveNetworkView from '../backend/LiveNetworkView.vue'
+import LivePairingView from '../backend/LivePairingView.vue'
 import LiveAnnotationView from '../backend/LiveAnnotationView.vue'
 import FeatureExplorer from '../backend/FeatureExplorer.vue'
 import LiveLibraryReview from '../backend/LiveLibraryReview.vue'
@@ -78,6 +80,7 @@ const isoForm = reactive({
   mirror_mz_tol_ppm: 10, mirror_rt_tol_seconds: 3, min_cosine: 0.5, min_matched_fraction: 0.1,
 })
 const netForm = reactive({ mz_tol_ppm: 5, rt_tol_seconds: 3, min_shared_samples: 3, min_correlation: 0.75, strong_correlation: 0.9 })
+const qcFilterPreset = ref('full')
 const annForm = reactive({ spectra: '', compounds: '', rt_model: '', polarity: 'all' })
 
 let pollTimer = null
@@ -453,6 +456,8 @@ function syncFormsForStep() {
     ffForm.mass_error_ppm = ff.mass_error_ppm ?? 10
     ffForm.chrom_fwhm = ff.chrom_fwhm ?? 5
     ffForm.chrom_peak_snr = ff.chrom_peak_snr ?? 3
+  } else if (focusedStepKey.value === 'qc_assessment') {
+    qcFilterPreset.value = params.filter?.preset || 'full'
   } else if (focusedStepKey.value === 'ms2_association') {
     const association = params.association || {}
     assocForm.workers = params.workers ?? 2
@@ -520,7 +525,11 @@ function buildStepParams() {
         },
       }
     case 'qc_assessment':
-      return {}
+      return {
+        filter: {
+          preset: qcFilterPreset.value || 'full',
+        },
+      }
     case 'ms2_association':
       return {
         workers: num(assocForm.workers, 2),
@@ -927,7 +936,17 @@ watch(actor, (value) => writeStorage('isometatlas.workbench.actor', value))
                   <label class="field"><span class="field-label">Chrom peak SNR</span><input v-model.number="ffForm.chrom_peak_snr" class="input" type="number" step="0.5" /></label>
                 </template>
                 <template v-else-if="focusedStepKey === 'qc_assessment'">
-                  <p class="side-hint">No tunable parameters. QC computes sample detection/missingness, QC replicate metrics (if ≥2 QC) and blank signal from the approved consensus table. No features are filtered.</p>
+                  <label class="field">
+                    <span class="field-label">Feature filter preset</span>
+                    <select v-model="qcFilterPreset" class="input" aria-label="QC feature filter preset">
+                      <option v-for="preset in QC_FILTER_PRESETS" :key="preset.id" :value="preset.id">{{ preset.label }}</option>
+                    </select>
+                  </label>
+                  <p class="side-hint">
+                    QC always assesses the unfiltered consensus table. A non-<code>full</code> preset also writes an
+                    auditable filtered-consensus view used by downstream steps; the original consensus stays intact.
+                    Preview counts appear in the QC panel before you run the step.
+                  </p>
                 </template>
                 <template v-else-if="focusedStepKey === 'ms2_association'">
                   <label class="field"><span class="field-label">Workers</span><input v-model.number="assocForm.workers" class="input" type="number" min="1" /></label>
@@ -1133,7 +1152,7 @@ watch(actor, (value) => writeStorage('isometatlas.workbench.actor', value))
                 </template>
 
                 <template v-else-if="focusedStepKey === 'qc_assessment'">
-                  <WorkbenchQcStep :run="workflowRun" :workflow="workflow" />
+                  <WorkbenchQcStep :run="workflowRun" :workflow="workflow" :filter-preset="qcFilterPreset" />
                 </template>
 
                 <template v-else-if="focusedStepKey === 'ms2_association'">
@@ -1146,6 +1165,7 @@ watch(actor, (value) => writeStorage('isometatlas.workbench.actor', value))
                 <template v-else-if="focusedStepKey === 'isotope_mirror'">
                   <div v-if="workflowRun" class="embedded-view">
                     <LiveRunResults :key="liveKey('isotope_mirror')" :run="workflowRun" />
+                    <LivePairingView :key="liveKey('isotope_mirror')" :run="workflowRun" />
                   </div>
                 </template>
 

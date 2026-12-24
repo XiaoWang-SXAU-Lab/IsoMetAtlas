@@ -220,8 +220,18 @@ Acceptance criteria:
       `/features/{index}` per-feature union of consensus, assignment/MS2,
       isotope/mirror, network, library annotation and curation with search,
       presets/filters, sorts, pagination and detail panel
-      (`docs/feature-explorer-20261224.md`); deeper QC/pairing step views and
-      parameterized filter presets next;
+      (`docs/feature-explorer-20261224.md`);
+- [x] QC filter presets + deeper QC/pairing views (P1, 2026-12-24):
+      `qc_assessment` optional `params.filter.preset` (11 presets + explicit
+      thresholds) writes `qc/filtered/<pol>/{filtered-consensus.tsv,
+      filter-audit.csv,filter-summary.json}` while keeping the original
+      consensus; downstream isotope/mirror/network/library + Feature Explorer
+      use the active filtered view; `GET /api/runs/{id}/qc/filter-preview` and
+      applied `filtered` summaries; `WorkbenchQcStep.vue` preview cards/drop
+      chart/applied chip/sidebar preset selector; `GET /api/runs/{id}/pairing`
+      + `LivePairingView.vue` filtered/paginated pair+mirror table with counts;
+      exact Python parity on 62,287 features; real gated filtered run + browser
+      QA (`docs/qc-filter-and-pairing-20261224.md`);
 - [x] live feature-network and annotation step views with ECharts
       (2026-12-24: `GET /api/runs/{id}/annotation`,
       `GET /api/runs/{id}/annotation/candidate` with real mzML MS2 mirror

@@ -207,12 +207,12 @@ func computeQCAssessment(run *Run) (*qcSummary, string, error) {
 		SchemaVersion: "1.0",
 		RunID:         run.ID,
 		GeneratedAt:   time.Now().UTC().Format(time.RFC3339),
-		Note:          "QC assessment is informational only; no features were filtered or modified.",
+		Note:          "QC assessment is informational; the metrics below describe the unfiltered consensus table. An optional filter preset writes a separate filtered-consensus view used by downstream steps.",
 		Polarities:    map[string]qcPolaritySummary{},
 		Limits: []string{
 			"QC replicate CV and correlation require at least two QC samples per polarity; otherwise the metric is explicitly not_computable.",
 			"CV is computed over raw intensities of features detected (>0) in at least two QC samples; it is not a filtering threshold.",
-			"Blank metrics are descriptive (blank signal fraction and blank/non-blank median ratio); no feature removal is performed.",
+			"Blank metrics are descriptive (blank signal fraction and blank/non-blank median ratio); the unfiltered consensus table is preserved and an optional filter preset writes a separate auditable filtered view.",
 		},
 	}
 	for _, pol := range polarities {
@@ -455,5 +455,16 @@ func (m *Manager) GetQCAssessment(runID string) (map[string]any, error) {
 	out["available"] = true
 	out["summary"] = summary
 	out["path"] = path
+	filtered := map[string]any{}
+	if polarities, ok := summary["polarities"].(map[string]any); ok {
+		for pol := range polarities {
+			if filterSummary, ok, err := readConsensusFilterSummary(filepath.Join(run.RunDir, "qc", "filtered", pol, "filter-summary.json")); err == nil && ok {
+				filtered[pol] = filterSummary
+			}
+		}
+	}
+	if len(filtered) > 0 {
+		out["filtered"] = filtered
+	}
 	return out, nil
 }
