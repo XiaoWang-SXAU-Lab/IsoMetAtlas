@@ -201,7 +201,12 @@ Acceptance criteria:
 - [x] MS1/MS2 assignment viewer with ambiguity flags (2026-12-24: quality
       filter + ambiguity/shared row highlighting; preserves no_feature /
       no_precursor rows);
-- [ ] feature-network and annotation views with ECharts.
+- [x] live feature-network and annotation step views with ECharts
+      (2026-12-24: `GET /api/runs/{id}/annotation`,
+      `GET /api/runs/{id}/annotation/candidate` with real mzML MS2 mirror
+      extraction and library spectrum peaks, `GET /api/runs/{id}/network` with
+      component graph + filtered/paginated edge table; `LiveAnnotationView.vue`
+      and `LiveNetworkView.vue`; real-run browser QA; `docs/live-step-views-20261224.md`).
 
 ## M5 — Networks and annotation
 

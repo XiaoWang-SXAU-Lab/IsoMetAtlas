@@ -1,5 +1,60 @@
 # 开发交接 · 2026-12-02
 
+## 2026-12-24 M4 live annotation / network 完整步骤视图
+
+- 后端新增：
+  - `GET /api/runs/{id}/annotation?polarity=`（最新 succeeded library_match job
+    的 summary、calibration、score_histogram、top_candidates、候选总数；
+    无 job 返回 200 available:false）；
+  - `GET /api/runs/{id}/annotation/candidate`：候选行 + review；spectrum 候选
+    读取 canonical library spectrum 记录/峰、由 consensus MAP + work_root
+    定位 mzML、按 assignment CSV 几何选 best-owner scans、调用
+    `imat-engine ms2-spectrum` 抽真实观测峰，以与 Rust 相同的 sqrt 强度贪心
+    cosine 选 best scan，返回 observed/library/matched peaks、cosine/matched；
+    compound 只返回 MS1 候选与 review，不伪造 MS2；抽取失败以 warnings 呈现；
+    sample 文件名做路径字符校验。
+  - `GET /api/runs/{id}/network?polarity=&component_id=&edge_kind=&edge_status=&offset=&limit=`：
+    summary、components（member_count 降序）、选中组件节点/有向边、kind/status
+    计数、edge table（kind/status 过滤、50/页、core 优先、strong→candidate→
+    unresolved→recurrent 排序）；未知组件 404、错误 offset/limit 400、缺
+    artifacts 200 available:false。
+- 前端：新增 `LiveAnnotationView.vue` 与 `LiveNetworkView.vue`，挂到
+  `BackendView` 的 run detail（LiveRunResults 之后、LiveEvidenceBrowser 之前）：
+  - annotation：5 统计卡；TDC calibration 曲线（全宽）、cosine 直方图、top
+    candidates 条形图；spectrum/compound 候选表（status/decision 过滤、搜索、
+    50/页、FDR q/TDC/RT/decision）；View 打开 evidence detail（字段网格 +
+    library spectrum record + 真实 MS2 mirror 双向上/下 stick 图 + matched
+    pairs 信息 + assigned scans 列表）；compound detail 不显示 mirror。
+  - network：5 统计卡；edge kind / component edge type 2 图表；组件选择器 +
+    ECharts circular 可点击节点 graph（representative 橙色、边按 kind 着色、
+    无向去重、tooltip 显示 annotation/corr）；组件字段、可点击节点表与节点详情；
+    edge table 过滤与翻页；移动端单列、无页面横向溢出。
+- 真实 QA：
+  - annotation：summary 454 supported / 127 weak / 252 rejected、315 features
+    with candidates、1,186 tested pairs、TDC 292 target/23 decoy、compound
+    9,718 / 6,556 features；3 charts。CITRATE feature 842（cosine 0.7733，
+    15 matched peaks）详情打开真实 scan 3007，mirror cosine 0.7733 与候选一致；
+    另 top 候选 feature 2240 cosine 0.9804829597 与 Rust 完全一致（16 pairs，
+    scan 567）；compound 5-Hydroxy-L-tryptophan 详情正常无 mirror。
+  - network：62,287 features / 35,130 edges（130 core/199 strong/170 candidate）
+    / 63 components / 12,341 recurrent clusters；edge kinds adduct 268/isf 88/
+    isotope 699/recurrent 34,075；默认 C000006（3 nodes/6 directed edges）graph
+    + node 点击变化；切换 C000011 更新；adduct+strong 过滤 149 edges，翻页
+    51–100；0 console/page error；390px `docScrollWidth=390`，表格在自身
+    wrapper 内横向滚动（edge table 250/1407）。
+- 测试：新增 `backend/internal/jobs/annotation_view_test.go`
+  (sqrt cosine/pairs、library spectrum 解析、peaks/mzML resolve)；API pipeline
+  test 增加 annotation summary/candidate(+400/404)、network(+filters/400/404)；
+  `go test ./...`、`go vet ./...`、web 22 tests/build、browser QA 全部通过。
+  文档：`docs/live-step-views-20261224.md`，更新 roadmap/backend README/
+  web README/NEWS/HANDOFF；修正 docs/library-matching 校准阈值行数为 291。
+- 当前 API `127.0.0.1:8080`（带 `--library-dir` 与最新 API）与 preview `4173`
+  保持运行；demo 数据仍为 0 accepted / 0 releases，候选 pending；真实
+  `library/neg` 为 schema 1.2 校准输出。
+- M4 列表项 “live feature-network and annotation views with ECharts” 已完成；
+  剩余非阻塞项：live pairing/QC 逐步详情视图（legacy 已有），以及此前列出的
+  真实多 run 验证/批量审查、独立 benchmark、auth/多租户、桌面打包。
+
 ## 2026-12-24 M5 TDC FDR/RT 模型 + 多 run 合并 + 版本化建库发布
 
 - Rust `engine/src/library.rs`：

@@ -6,6 +6,19 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
 
 ### Added
 
+- **Live annotation and network step views (M4)** (2026-12-24): backend
+  `GET /api/runs/{id}/annotation`, `GET /api/runs/{id}/annotation/candidate`
+  and `GET /api/runs/{id}/network`; new `LiveAnnotationView.vue` (summary
+  cards, TDC calibration curve, cosine histogram, top candidate chart,
+  filtered/paged candidate table and evidence detail with real mzML-extracted
+  MS2 mirror + matched peak pairs) and `LiveNetworkView.vue` (network cards,
+  relation-kind/component-type charts, component selector, clickable ECharts
+  component graph, component/node details and filtered/paged edge table).
+  Verified on the real native run: 833 spectrum candidates, CITRATE mirror
+  cosine 0.7733 with 15 matched peaks and scan 3007, network 35,130 edges /
+  63 components / filtered adduct+strong 149 edges, component graph and node
+  click, 0 console/page errors, 390 px no page overflow. Tests: Go annotation
+  helper tests + API integration assertions; docs `docs/live-step-views-20261224.md`.
 - **TDC q-value calibration + RT-model annotation + versioned multi-run library
   releases** (2026-12-24): Rust `library-match` schema 1.2 adds feature-level
   target-decoy competition (`tdc_outcome`, `fdr_qvalue`, conservative decoy

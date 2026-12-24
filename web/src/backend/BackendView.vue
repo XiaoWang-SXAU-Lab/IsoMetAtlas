@@ -20,6 +20,8 @@ import {
 } from '@phosphor-icons/vue'
 import { api } from '../api'
 import LiveRunResults from './LiveRunResults.vue'
+import LiveAnnotationView from './LiveAnnotationView.vue'
+import LiveNetworkView from './LiveNetworkView.vue'
 import LiveEvidenceBrowser from './LiveEvidenceBrowser.vue'
 import LiveLibraryReview from './LiveLibraryReview.vue'
 import LiveLibraryRelease from './LiveLibraryRelease.vue'
@@ -963,6 +965,8 @@ onBeforeUnmount(() => {
                   </ol>
 
                   <LiveRunResults :run="run" />
+                  <LiveAnnotationView :run="run" />
+                  <LiveNetworkView :run="run" />
                   <LiveEvidenceBrowser :run="run" :jobs="runJobs" />
                   <LiveLibraryReview :run="run" @updated="refreshRunSilently" />
 

@@ -319,6 +319,25 @@ is handled inside the store. On API startup, any job or run left
 `queued`/`running` by a crash or restart is marked failed with an
 "interrupted by API restart" error, and both can be retried explicitly.
 
+## Live annotation and network step views
+
+- `GET /api/runs/{id}/annotation?polarity=` aggregates the latest succeeded
+  `library_match` job into summary, TDC calibration rows, cosine histogram,
+  top candidates and candidate totals; returns `available:false` if no job.
+- `GET /api/runs/{id}/annotation/candidate` returns one candidate row +
+  review; for spectrum candidates it reads the canonical library record/peaks,
+  resolves the sample mzML via consensus MAP rows, selects best-owner
+  assignment scans by geometry, extracts observed MS2 peaks through
+  `imat-engine ms2-spectrum` and returns observed/library/matched mirror peaks
+  with the same sqrt-intensity greedy cosine. Extraction issues are returned
+  as `warnings`, never fabricated spectra.
+- `GET /api/runs/{id}/network?polarity=&component_id=&edge_kind=&edge_status=&offset=&limit=`
+  returns network summary, components, selected component nodes/directed
+  edges, kind/status counts and a filtered/paginated edge table (core/strong
+  first). Unknown component 404; missing artifacts `available:false`.
+- Tests: `internal/jobs/annotation_view_test.go` and API pipeline assertions;
+  browser QA in `docs/live-step-views-20261224.md`.
+
 ## Library matching, curation and export
 
 - `POST /api/runs/{id}/library-match` creates a `library_match` job (Rust
@@ -394,7 +413,8 @@ that has already exited is ignored.
   charts, MS1–MS2 assignment browser with ambiguity-quality filters, Parquet
   table browser via the table API, spectral/compound library matching, a
   curation review queue with auditable TSV library export, TDC q-value
-  calibration, RT-model annotation, and versioned multi-run library releases.
-- Still later: authentication/multi-tenancy, live run detail plotting for all
-  artifact columns, independently benchmarked FDR/RT models, bulk review UX,
-  and desktop installers.
+  calibration, RT-model annotation, versioned multi-run library releases,
+  and live annotation/network step views (MS2 mirrors + component graph).
+- Still later: authentication/multi-tenancy, live QC/pairing step views,
+  independently benchmarked FDR/RT models, bulk review UX, and desktop
+  installers.

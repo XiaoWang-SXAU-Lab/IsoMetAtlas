@@ -497,6 +497,42 @@ func TestProjectSampleUploadRegisterAndRunAPI(t *testing.T) {
 		t.Fatalf("expected 404 unknown release, got %d", status)
 	}
 
+	// Live annotation/network step-view APIs.
+	status, ann := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/annotation?polarity=neg", nil)
+	if status != 200 || ann["available"] != true || ann["job_id"] != libJobID ||
+		len(ann["calibration"].([]any)) != 1 || len(ann["top_candidates"].([]any)) == 0 {
+		t.Fatalf("annotation summary failed: %d %v", status, ann)
+	}
+	totals := ann["candidate_totals"].(map[string]any)
+	if totals["spectrum"].(float64) != 2 || totals["compound"].(float64) != 1 {
+		t.Fatalf("unexpected annotation candidate totals: %v", totals)
+	}
+	status, annDetail := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/annotation/candidate?polarity=neg&type=spectrum&feature_index=82&library_spectrum_id=spec:2", nil)
+	if status != 200 || annDetail["candidate"].(map[string]any)["compound_name"] != "Deoxyglucose" ||
+		annDetail["candidate_type"] != "spectrum" {
+		t.Fatalf("annotation candidate detail failed: %d %v", status, annDetail)
+	}
+	if status, _ := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/annotation/candidate?polarity=neg&type=spectrum&feature_index=82&library_spectrum_id=missing", nil); status != 404 {
+		t.Fatalf("expected 404 for missing annotation candidate, got %d", status)
+	}
+	if status, _ := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/annotation?polarity=sideways", nil); status != 400 {
+		t.Fatalf("expected 400 for bad annotation polarity, got %d", status)
+	}
+	status, net := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/network?polarity=neg&edge_kind=adduct&limit=10", nil)
+	if status != 200 || net["available"] != true || net["polarity"] != "neg" {
+		t.Fatalf("network view failed: %d %v", status, net)
+	}
+	edgeTable := net["edge_table"].(map[string]any)
+	if edgeTable["kind"] != "adduct" || edgeTable["limit"].(float64) != 10 {
+		t.Fatalf("unexpected network edge table: %v", edgeTable)
+	}
+	if status, _ := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/network?polarity=neg&offset=-1", nil); status != 400 {
+		t.Fatalf("expected 400 for negative network offset, got %d", status)
+	}
+	if status, _ := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/network?polarity=neg&component_id=C-missing", nil); status != 404 {
+		t.Fatalf("expected 404 for missing network component, got %d", status)
+	}
+
 	status, results := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/results", nil)
 	if status != 200 {
 		t.Fatalf("run results failed: %d %v", status, results)

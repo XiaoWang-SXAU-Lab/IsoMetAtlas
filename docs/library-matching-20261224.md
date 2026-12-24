@@ -258,8 +258,8 @@ Embedded below the live results and evidence browsers on the selected run:
   `run-20261224-073708-e5e`: 833 candidates / 9,718 compound candidates
   preserved; TDC calibration: 292 target features, 23 decoy features, 292
   target features at q ≤ 0.01/0.05/0.10/0.20, min q = 0.003425 (1/292),
-  all-inclusive empirical FDR = 23 decoys → (23+1)/292 = 0.0822; 292
-  calibration rows; date: 2026-12-24.
+  all-inclusive empirical FDR = 23 decoys → (23+1)/292 = 0.0822; 291
+  calibration threshold rows (+ header); date: 2026-12-24.
 
 ## Multi-run merge and versioned library release (2026-12-24)
 

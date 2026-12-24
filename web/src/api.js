@@ -90,6 +90,12 @@ export const api = {
   retryRun: (id) => request(`/api/runs/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
   runJobs: (id) => request(`/api/runs/${encodeURIComponent(id)}/jobs`),
   getRunResults: (id) => request(`/api/runs/${encodeURIComponent(id)}/results`),
+  getRunAnnotation: (id, params) =>
+    request(`/api/runs/${encodeURIComponent(id)}/annotation${queryString(params)}`),
+  getAnnotationCandidate: (id, params) =>
+    request(`/api/runs/${encodeURIComponent(id)}/annotation/candidate${queryString(params)}`),
+  getRunNetwork: (id, params) =>
+    request(`/api/runs/${encodeURIComponent(id)}/network${queryString(params)}`),
 
   listLibraries: () => request('/api/libraries'),
   createLibraryMatch: (runId, payload) =>

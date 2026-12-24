@@ -167,6 +167,15 @@ workbench topbar and directly at `#/backend` (aliases `#/live`, `#/projects`).
   entries export to an auditable TSV plus hash manifest and download link
   (`POST /api/runs/{id}/library-export`). The start form also lists releases
   with RT model rows and can pass the selected `rt_model_path`.
+- **live annotation view** (`LiveAnnotationView.vue`): TDC calibration curve,
+  candidate cosine histogram, top candidate bars, candidate table with
+  status/decision filters/search/paging, and an evidence detail panel with
+  library spectrum record, fresh TDC/RT/intensity fields and an MS2 mirror
+  chart (observed vs library peaks + matched pairs) plus assigned scans.
+- **live network view** (`LiveNetworkView.vue`): network summary cards, edge
+  kind/component-type charts, component selector, interactive ECharts
+  component graph (clickable nodes), component/node detail grids and a
+  filtered/paginated edge table (kind/status) with core edges highlighted.
 - **versioned library release** (`LiveLibraryRelease.vue`, page-wide section
   below projects/runs): source-run checklist with accepted counts, release
   name/version/created-by/min-RT-observations form, publish button, and
