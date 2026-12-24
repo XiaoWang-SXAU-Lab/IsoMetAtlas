@@ -212,6 +212,9 @@ workbench topbar and directly at `#/backend` (aliases `#/live`, `#/projects`).
   pair-status / mirror-status filters, reset, 50-row pagination and a table
   with cosine/matched fraction/shift/sample-scan/flags. Supported mirror rows
   sort first; missing mirror artifacts show a warning instead of fake zeros.
+- **review pack export**: step header card **Review pack** link downloads
+  `GET /api/runs/{id}/review-pack` (deterministic ZIP with manifest/checksums,
+  summary.md, run/workflow/jobs/results/qc/features/pairing/curation/releases).
 - **feature explorer** (`FeatureExplorer.vue`, Step 2 below
   `LiveRunResults`): `GET /api/runs/{id}/features` per-feature union of
   consensus, assignment MS2 scans, isotope/mirror pairs, network

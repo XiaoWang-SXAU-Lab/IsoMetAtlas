@@ -1,5 +1,63 @@
 # 开发交接 · 2026-12-02
 
+## 2026-12-24 P2：确定性 audit/review pack 导出
+
+- 范围：新增可下载、可复现的 run 审计/复核 ZIP 包，并提供 Live Workbench
+  下载入口。
+- 后端（`backend/internal/jobs/review_pack.go`）：
+  - `GET /api/runs/{id}/review-pack`：
+    `Content-Type: application/zip`，
+    `Content-Disposition: attachment; filename="isometatlas-review-pack-<runID>.zip"`；
+    未知 run 404；gated 与 legacy run 都可导出。
+  - 14 个 entry：`README.txt`、`manifest.json`（schema 1.0 / run identity /
+    每个 content file 的 bytes+SHA-256 / boundaries）、`checksums.sha256`、
+    `summary.md`（确定性模板摘要，无 AI/无生成时间）、`run.json`（run+project）、
+    `workflow.json`（gated 时 workflow view+events；legacy marker）、`jobs.json`
+    （按 created_at/id 排序）、`results.json`、`qc.json`（含 applied filter
+    summaries）、`features-summary.json`（trimmed summary/artifacts/warnings）、
+    `pairing-summary.json`（trimmed counts/summaries）、`curation-reviews.csv`
+    （按 polarity/type/key/updated_at 排序）、`curation-summary.json`、
+    `library-releases.json`（引用该 run 的 release）。
+  - 确定性：zip entry 按名字排序、固定 Modified=1980-01-01T00:00:00Z、mode
+    0644、固定 entry 顺序；无 wall-clock 字段；encoding/json map key sorted；
+    jobs/reviews/releases 显式排序；Feature Explorer/pairing 仅保留 summary，
+    不包含分页行/临时筛选状态。相同未变状态重复构建/下载 byte-identical。
+  - `summary.md` 当前是确定性模板（明确写 “deterministic … no generative AI
+    text”）；AI 摘要占位仍留待后续政策确定。
+  - 测试：`review_pack_test.go`（legacy fixture 重复一致/manifest+checksums/
+    固定 1980 timestamp/summary/curation CSV/QC unavailable/legacy marker/追加
+    QC+filter 后体现；gated fixture workflow/approval/events/reviewer）+
+    `workflow_api_test.go` API 下载/zip 校验/重复 byte-identical/404。
+- 前端：
+  - `LiveWorkbench.vue` step header card actions 增加 **Review pack** 下载链接
+    （`api.reviewPackUrl(workflow.run_id)`，带 `download`，位于 Refresh
+    workflow 旁）及 `PhDownloadSimple` icon、`.step-header-actions` flex wrap；
+  - `api.js` 新增 `reviewPackUrl`。
+- 验证（本机 macOS build root）：
+  - `go test ./...` / `go vet ./...` pass；`bash web/build.sh`：26 tests pass，
+    dev+release build + release isolation scan OK；release JS 包含 Review pack
+    文案。
+  - 真实 legacy run `run-20261224-073708-e5e`：包 12,759 bytes / 14 entries，
+    两次 curl SHA-256 完全一致（`0cfa4fde…a895853`）；独立 Python 校验
+    manifest files 与 checksums 全通过；summary 计数与 Feature Explorer 一致
+    （62,287 features、4,319 MS2、19,239 pairs、46,900 network-edge features）。
+  - 真实 gated QA run `run-20261224-153323-af2`（QA 后已清理）：Playwright
+    1440/390 点击 Review pack，下载 `isometatlas-review-pack-run-20261224-153323-af2.zip`
+    （17,096 bytes / 14 entries）；workflow doc 含 7 个 approved steps + 22
+    events；manifest checksum 校验通过；hash 保持 `#/workbench`；桌面/移动
+    0 console/page error；390px `scrollWidth=clientWidth=390`、链接可见。
+  - QA 脚本/截图/下载包：`qa-tools/review-pack-ui.mjs`、
+    `review-pack-ui.out`、`review-pack-ui.zip`、
+    `shots-redesign/review-pack-{1440,mobile-390}.png`。
+  - QA gated run 及其 jobs/workflow/events/logs 已清理；保留 legacy run；
+    8080 API 运行最新 binary + dev `web-dist`（PID 99803）。
+- 文档：新增 `docs/review-pack-20261224.md`；更新 NEWS、roadmap、backend/web
+  README、live-workbench doc。
+- 下一步（P2 剩余）：桌面安装包（用 `web-release-dist`，macOS dmg）、
+  PostgreSQL compose 实际 build/up 验证、auth/多租户、项目/run 删除 UI、
+  AI 摘要占位（先定确定性证据与审核政策）、独立 benchmark FDR/RT 模型、
+  bulk review UX。
+
 ## 2026-12-24 P1 收尾：QC 过滤预设 + pairing 逐步视图
 
 - 范围：完成 P1 剩余两项——参数化 feature 过滤预设（此前 QC 只评估不删

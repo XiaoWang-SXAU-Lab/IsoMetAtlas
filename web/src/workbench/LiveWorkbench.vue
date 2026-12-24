@@ -5,6 +5,7 @@ import {
   PhArrowLeft,
   PhCheckCircle,
   PhClock,
+  PhDownloadSimple,
   PhPlus,
   PhSpinnerGap,
   PhStop,
@@ -1125,9 +1126,20 @@ watch(actor, (value) => writeStorage('isometatlas.workbench.actor', value))
                   <p v-if="focusedStep?.error" class="step-error-note">{{ focusedStep.error }}</p>
                   <p v-if="focusedStep?.stale_reason" class="step-error-note">{{ focusedStep.stale_reason }}</p>
                 </div>
-                <button class="btn btn-soft" type="button" :disabled="workflowLoading" @click="refreshWorkflow()">
-                  <PhArrowClockwise :size="13" weight="bold" :class="{ spin: workflowLoading }" aria-hidden="true" /> Refresh workflow
-                </button>
+                <div class="step-header-actions">
+                  <a
+                    v-if="workflowRun"
+                    class="btn btn-soft"
+                    :href="api.reviewPackUrl(workflow.run_id)"
+                    download
+                    title="Download deterministic audit/review ZIP pack"
+                  >
+                    <PhDownloadSimple :size="13" weight="bold" aria-hidden="true" /> Review pack
+                  </a>
+                  <button class="btn btn-soft" type="button" :disabled="workflowLoading" @click="refreshWorkflow()">
+                    <PhArrowClockwise :size="13" weight="bold" :class="{ spin: workflowLoading }" aria-hidden="true" /> Refresh workflow
+                  </button>
+                </div>
               </section>
 
               <div class="step-content">
@@ -1387,6 +1399,7 @@ watch(actor, (value) => writeStorage('isometatlas.workbench.actor', value))
 .locked-note { color: var(--warning); }
 .step-error-note { margin-top: 5px; color: var(--danger); font-size: 10px; line-height: 1.45; }
 .step-header-card .btn { flex: none; min-height: 29px; font-size: 10px; }
+.step-header-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 
 .state-pill { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; font-family: var(--font-mono); font-size: 9px; font-weight: 600; line-height: 1.4; white-space: nowrap; }
 .state-pill.tone-ok { background: var(--success-soft); color: var(--success); }

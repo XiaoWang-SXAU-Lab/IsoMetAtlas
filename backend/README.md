@@ -366,6 +366,13 @@ the existing job builders and immutable RunDir artifacts.
   artifacts with counts, filters, search, supported-first sorting, pagination
   and mirror-unavailable warnings. UI: `LivePairingView.vue` in Step 5.
   Details: `docs/qc-filter-and-pairing-20261224.md`.
+- `GET /api/runs/{id}/review-pack` returns a deterministic
+  `application/zip` audit/review pack (`isometatlas-review-pack-<run_id>.zip`)
+  with manifest/checksums, deterministic `summary.md`, run/project/workflow/
+  jobs/results/QC/features/pairing/curation/releases. Fixed timestamps/order,
+  no wall-clock field; repeated downloads byte-identical; gated and legacy
+  runs supported. UI: **Review pack** link in the Live Workbench step header
+  card. Details: `docs/review-pack-20261224.md`.
 - Step output hashes recursively hash artifact files (path/size/SHA-256);
   input hash combines prior approved output hashes; revisions create a new
   run directory and rerun steps (design approval inherited only when the

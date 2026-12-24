@@ -232,6 +232,13 @@ Acceptance criteria:
       + `LivePairingView.vue` filtered/paginated pair+mirror table with counts;
       exact Python parity on 62,287 features; real gated filtered run + browser
       QA (`docs/qc-filter-and-pairing-20261224.md`);
+- [x] deterministic audit/review pack (P2, 2026-12-24):
+      `GET /api/runs/{id}/review-pack` deterministic ZIP (manifest + checksums
+      + README + deterministic `summary.md` + run/project/workflow/jobs/
+      results/QC/features/pairing/curation/releases), fixed timestamps/order,
+      byte-identical repeat downloads; Live Workbench header **Review pack**
+      download link; Go unit/API tests, real legacy + gated QA checksum/browser
+      verification (`docs/review-pack-20261224.md`);
 - [x] live feature-network and annotation step views with ECharts
       (2026-12-24: `GET /api/runs/{id}/annotation`,
       `GET /api/runs/{id}/annotation/candidate` with real mzML MS2 mirror

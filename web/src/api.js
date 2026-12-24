@@ -101,6 +101,7 @@ export const api = {
     request(`/api/runs/${encodeURIComponent(id)}/qc/filter-preview${queryString(params)}`),
   getRunPairing: (id, params) =>
     request(`/api/runs/${encodeURIComponent(id)}/pairing${queryString(params)}`),
+  reviewPackUrl: (id) => `${base}/api/runs/${encodeURIComponent(id)}/review-pack`,
   getRunFeatures: (id, params) =>
     request(`/api/runs/${encodeURIComponent(id)}/features${queryString(params)}`),
   getRunFeatureDetail: (id, index, params) =>

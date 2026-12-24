@@ -57,6 +57,7 @@ func New(manager *jobs.Manager, webDir string) http.Handler {
 	mux.HandleFunc("GET /api/runs/{id}/qc", s.runQC)
 	mux.HandleFunc("GET /api/runs/{id}/qc/filter-preview", s.runQCFilterPreview)
 	mux.HandleFunc("GET /api/runs/{id}/pairing", s.runPairing)
+	mux.HandleFunc("GET /api/runs/{id}/review-pack", s.downloadReviewPack)
 	mux.HandleFunc("GET /api/runs/{id}/features", s.runFeatures)
 	mux.HandleFunc("GET /api/runs/{id}/features/{index}", s.runFeatureDetail)
 	mux.HandleFunc("POST /api/runs/{id}/library-match", s.runLibraryMatch)
@@ -141,6 +142,19 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
 	// Return a snapshot; the job may already be running.
 	job, _ = s.manager.Get(job.ID)
 	writeJSON(w, http.StatusCreated, job)
+}
+
+func (s *Server) downloadReviewPack(w http.ResponseWriter, r *http.Request) {
+	filename, data, err := s.manager.BuildReviewPack(r.PathValue("id"))
+	if err != nil {
+		writeMappedError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	w.Header().Set("Content-Length", fmt.Sprintf("%d", len(data)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
 }
 
 func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {

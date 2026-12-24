@@ -54,6 +54,9 @@ UI; the old precomputed reference workspace (`#/step/:id`) is explicitly marked
        curation/release (published after `library_match` has run).
   - Human review bar: reviewer note + **Approve & continue** (or **Approve &
     finish analysis**) / **Request revision** (note required).
+  - Step header actions: **Review pack** download link
+    (`GET /api/runs/{id}/review-pack`, deterministic ZIP) next to **Refresh
+    workflow**.
   - Approved summary, failure banner, stale/superseded banner, audit trace
     (`<details>`: hashes, job ids, artifacts, effective params).
 

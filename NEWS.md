@@ -6,6 +6,18 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
 
 ### Added
 
+- **Deterministic audit/review pack export (P2)** (2026-12-24): new
+  `GET /api/runs/{id}/review-pack` returns a deterministic ZIP
+  (`isometatlas-review-pack-<run_id>.zip`) containing README, manifest
+  (schema/run identity/file SHA-256), `checksums.sha256`, deterministic
+  `summary.md`, run/project metadata, gated workflow steps/approvals/events or
+  legacy marker, sorted child jobs, results, QC/filter summaries, trimmed
+  Feature Explorer and pairing summaries, curation reviews CSV/summary and
+  releases referencing the run. Fixed zip timestamps/order/modes and no
+  wall-clock field make repeated downloads byte-identical. Live Workbench step
+  header card adds a **Review pack** download link. Verified by Go unit/API
+  tests, real legacy/gated pack checksum validation and 1440/390 px browser
+  download QA; docs `docs/review-pack-20261224.md`.
 - **Parameterized QC filter presets + pairing evidence view (P1)** (2026-12-24):
   Go consensus filter engine matching `scripts/filter_consensus.py` (11
   presets: full/labeled/labeled-no-blank/labeled-qc/labeled-qc-no-blank/

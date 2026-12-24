@@ -1,7 +1,11 @@
 package api
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/json"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -220,6 +224,47 @@ func TestWorkflowGatedRunAPI(t *testing.T) {
 	}
 	if status, _ := doJSONRequest(t, "GET", ts.URL+"/api/runs/run-missing/pairing", nil); status != 404 {
 		t.Fatalf("expected 404 pairing for unknown run, got %d", status)
+	}
+	// Deterministic review pack ZIP.
+	packResp, err := http.Get(ts.URL + "/api/runs/" + runID + "/review-pack")
+	if err != nil {
+		t.Fatalf("review pack request failed: %v", err)
+	}
+	firstPack, err := io.ReadAll(packResp.Body)
+	packResp.Body.Close()
+	if err != nil || packResp.StatusCode != 200 || !strings.Contains(packResp.Header.Get("Content-Type"), "application/zip") ||
+		!strings.Contains(packResp.Header.Get("Content-Disposition"), "isometatlas-review-pack-"+runID+".zip") {
+		t.Fatalf("review pack response failed: err=%v status=%d headers=%v", err, packResp.StatusCode, packResp.Header)
+	}
+	if reader, err := zip.NewReader(bytes.NewReader(firstPack), int64(len(firstPack))); err != nil {
+		t.Fatalf("review pack is not a valid zip: %v", err)
+	} else {
+		foundManifest, foundSummary, foundWorkflow := false, false, false
+		for _, file := range reader.File {
+			switch file.Name {
+			case "manifest.json":
+				foundManifest = true
+			case "summary.md":
+				foundSummary = true
+			case "workflow.json":
+				foundWorkflow = true
+			}
+		}
+		if !foundManifest || !foundSummary || !foundWorkflow {
+			t.Fatalf("review pack missing expected entries: manifest=%v summary=%v workflow=%v", foundManifest, foundSummary, foundWorkflow)
+		}
+	}
+	packResp2, err := http.Get(ts.URL + "/api/runs/" + runID + "/review-pack")
+	if err != nil {
+		t.Fatalf("second review pack request failed: %v", err)
+	}
+	secondPack, _ := io.ReadAll(packResp2.Body)
+	packResp2.Body.Close()
+	if !bytes.Equal(firstPack, secondPack) {
+		t.Fatal("review pack must be deterministic across repeated requests")
+	}
+	if status, _ := doJSONRequest(t, "GET", ts.URL+"/api/runs/run-missing/review-pack", nil); status != 404 {
+		t.Fatalf("expected 404 review pack for unknown run, got %d", status)
 	}
 	// QC filter preset preview endpoint.
 	status, previewResp := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/qc/filter-preview?polarity=neg&preset=full", nil)
