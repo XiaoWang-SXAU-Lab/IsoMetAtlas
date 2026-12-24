@@ -94,10 +94,11 @@ const statCards = computed(() => {
   const cards = []
   const ff = featureFinder.value
   if (ff && asNumber(ff.total) > 0) {
+    const sampleTime = (ff.samples || []).reduce((sum, sample) => sum + asNumber(sample.elapsed_seconds), 0)
     cards.push({
       label: 'Feature detection',
       value: `${fmtInt(ff.succeeded)} / ${fmtInt(ff.total)}`,
-      detail: `samples succeeded · ${fmtNum(ff.elapsed_seconds ?? 0, 1)} s · ${ff.mode || '—'}`,
+      detail: `samples succeeded · ${fmtNum(sampleTime, 1)} s sample-time · ${ff.mode || '—'}`,
       tone: asNumber(ff.failed) > 0 ? 'bad' : 'ok',
     })
   }

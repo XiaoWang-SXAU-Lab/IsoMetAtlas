@@ -6,6 +6,16 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
 
 ### Added
 
+- **Native OpenMS 3.6.0 bundle + verified native real-data run**: built an
+  osx-arm64 runtime environment at `~/Library/Caches/IsoMetAtlas/openms-3.6.0`
+  (FeatureFinderMetabo, FeatureLinkerUnlabeledKD, TextExporter and related
+  tools) via `packaging/macos/build_openms_bundle.sh --trim-tools` and
+  micromamba. The API can now run the full pipeline natively without Docker;
+  a real 4-run negative-mode subset completed in ~15 s (4/4 feature detection,
+  62,287 consensus features, 31,054 MS2 scans with 11,749 assigned, 19,239
+  isotope pair candidates / 13,255 clean pairs, 1,106 mirror pairs, 35,130
+  network edges) and produced real Rust assignment Parquet tables readable
+  through the frontend Parquet browser.
 - **Evidence browsers + Parquet support** (web/backend): `/api/jobs/{id}/tables`
   and `/api/jobs/{id}/table` now list and page `.parquet` files (pure-Go
   parquet-go reader) alongside CSV/TSV; `LiveEvidenceBrowser.vue` adds an

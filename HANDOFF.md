@@ -1,5 +1,32 @@
 # 开发交接 · 2026-12-02
 
+## 2026-12-24 原生 OpenMS 3.6.0 环境与真实 native 全链路验证
+
+- 用 micromamba 2.10.0（装在 build root `tools/micromamba/bin/micromamba`）跑
+  `packaging/macos/build_openms_bundle.sh --trim-tools`，生成 osx-arm64 OpenMS 3.6.0
+  运行时 bundle：**`~/Library/Caches/IsoMetAtlas/openms-3.6.0`**（287 MB；含
+  FeatureFinderMetabo / FeatureLinkerUnlabeledKD / TextExporter / MapAlignerPoseClustering /
+  FileConverter；`--help` 均通过）。
+- 当前 API 已用 native 模式重启在 `127.0.0.1:8080`：
+  `--openms-root "$HOME/Library/Caches/IsoMetAtlas/openms-3.6.0"`，
+  data dir 在 build root 的 `api-data/`。
+- 真实 4-run 文件（work/full-c18/mzml/neg 可读的 QC_02.mzML、soybean-C12-leaf-3.mzML、
+  soybean-C13-leaf-2.mzML、BK_05.mzML）通过新 API 建立项目
+  `Native OpenMS 4-run demo`，一键全流程 native 运行约 15 s 全部 succeeded：
+  - featurefinder：4/4 成功（native，sample-time ~32 s）
+  - consensus：FeatureLinkerUnlabeledKD + TextExporter → 62,287 consensus features
+  - associate_batch：96,652 features / 31,054 MS2 scans；11,749 assigned（37.83%）、
+    5,535 unique + 6,214 shared_best_owner、19,305 no_feature；并产出 8 个 assignment CSV
+    + 8 个真实 Rust parquet（如 8,469 行 BK_05）
+  - isotope_pairing：19,239 pair candidates / 13,255 clean pairs
+  - ms2_mirror：1,106 pairs_with_ms2；46 supported / 136 supported_ambiguous / 647 rejected
+  - feature_network：35,130 edges（recurrent 34,075 / isotope 699 / adduct 268 / ISF 88），
+    63 components，63 dedup groups
+- `/api/runs/{id}/results` 全部字段可用；真实 UI（`#/backend`）验证 6 统计卡 + 5 图 +
+  assignment CSV/Parquet 浏览器（Parquet 8,469 行分页读取）0 errors。
+- 注意：`work/full-c18/mzml/neg` 里部分文件（如 QC_01.mzML、soybean-C13-leaf-1.mzML）
+  处于 Synology Stale NFS handle，读取会失败；本次用可读的 QC_02/C12-leaf-3/C13-leaf-2/BK_05。
+
 ## 2026-12-24 M4 前端接入实时后端（Live projects / `#/backend`）
 
 - 新增 `web/src/backend/BackendView.vue` + 路由 `#/backend`（别名 `#/live`、`#/projects`）：
