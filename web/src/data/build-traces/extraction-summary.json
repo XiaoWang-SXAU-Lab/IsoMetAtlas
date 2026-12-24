@@ -1,0 +1,185 @@
+{
+  "out": "/Users/shawn/Library/CloudStorage/SynologyDrive-Mac-SKY/09-IsoMetAtlas/web/src/data/realTraces.js",
+  "bytes": 196732,
+  "counts": {
+    "networkEic": 8,
+    "networkMs1": 9,
+    "pairingEic": 6,
+    "pairingMs1": 2,
+    "ms2Peaks": 28
+  },
+  "networkEicApex": {
+    "M461T312_3_NEG": {
+      "apexRt": 310.615,
+      "apexIntensity": 105162552,
+      "nNonZero": 39
+    },
+    "M462T312_NEG": {
+      "apexRt": 310.615,
+      "apexIntensity": 28510512,
+      "nNonZero": 35
+    },
+    "M415T312_NEG": {
+      "apexRt": 310.615,
+      "apexIntensity": 2473490,
+      "nNonZero": 33
+    },
+    "M416T312_NEG": {
+      "apexRt": 310.615,
+      "apexIntensity": 600836,
+      "nNonZero": 13
+    },
+    "M451T312_NEG": {
+      "apexRt": 311.461,
+      "apexIntensity": 4736296,
+      "nNonZero": 28
+    },
+    "M452T312_NEG": {
+      "apexRt": 311.461,
+      "apexIntensity": 1199445,
+      "nNonZero": 20
+    },
+    "M463T312_NEG": {
+      "apexRt": 310.615,
+      "apexIntensity": 5595514,
+      "nNonZero": 28
+    },
+    "M464T312_NEG": {
+      "apexRt": 311.461,
+      "apexIntensity": 858604,
+      "nNonZero": 20
+    }
+  },
+  "pairingApex": {
+    "mock-light": {
+      "apexRt": 310.615,
+      "apexIntensity": 105162552,
+      "nNonZero": 39
+    },
+    "label-heavy": {
+      "apexRt": 311.045,
+      "apexIntensity": 31249670,
+      "nNonZero": 34
+    },
+    "qc-light": {
+      "apexRt": 310.749,
+      "apexIntensity": 27772476,
+      "nNonZero": 40
+    },
+    "qc-heavy": {
+      "apexRt": 310.749,
+      "apexIntensity": 42009192,
+      "nNonZero": 39
+    },
+    "blank-light": {
+      "apexRt": 311.475,
+      "apexIntensity": 76507,
+      "nNonZero": 10
+    },
+    "blank-heavy": {
+      "apexRt": null,
+      "apexIntensity": 0,
+      "nNonZero": 0
+    }
+  },
+  "observedMs2": {
+    "sample": "soybean-C12-leaf-1",
+    "role": "mock",
+    "scanIndex": 2628,
+    "spectrumIndex": 2627,
+    "rt": 311.904,
+    "precursorMz": 461.11059574,
+    "precursorPpmError": 0.151,
+    "nPeaks": 28,
+    "nSpectrumPeaks": 28,
+    "collisionEnergy": 40
+  },
+  "ms2CandidateCounts": {
+    "mock": 3,
+    "label": 0,
+    "qc": 3,
+    "blank": 0
+  },
+  "fileStats": {
+    "mock": {
+      "path": "NEG/Mock/soybean-C12-leaf-1.mzML",
+      "bytes": 63922903,
+      "sha256": "dfd7cbe9d99a6323488baabe0affc642ea1e522ca653c71ffa011180be55360f",
+      "ms1Scans": 1307,
+      "ms2Scans": 7761,
+      "totalSpectra": 9068,
+      "rtRangeSec": [
+        0.212,
+        1080.185
+      ],
+      "ms1RtRangeSec": [
+        0.212,
+        1079.72
+      ],
+      "ms2RtRangeSec": [
+        4.75,
+        1080.185
+      ]
+    },
+    "label": {
+      "path": "NEG/Label/soybean-C13-leaf-1.mzML",
+      "bytes": 63861598,
+      "sha256": "294f73de815b69176711c79ac7dcd621c95fe229ea76a76949e7b5e4aae66f6b",
+      "ms1Scans": 1307,
+      "ms2Scans": 7763,
+      "totalSpectra": 9070,
+      "rtRangeSec": [
+        0.201,
+        1080.201
+      ],
+      "ms1RtRangeSec": [
+        0.201,
+        1079.537
+      ],
+      "ms2RtRangeSec": [
+        4.736,
+        1080.201
+      ]
+    },
+    "qc": {
+      "path": "NEG/QC/QC_01.mzML",
+      "bytes": 63683348,
+      "sha256": "cf0b2c5440959a831cec1f35dae52aba6d6767f78656cf09ce665415f0ea90ef",
+      "ms1Scans": 1309,
+      "ms2Scans": 7772,
+      "totalSpectra": 9081,
+      "rtRangeSec": [
+        0.201,
+        1080.138
+      ],
+      "ms1RtRangeSec": [
+        0.201,
+        1079.772
+      ],
+      "ms2RtRangeSec": [
+        4.739,
+        1080.138
+      ]
+    },
+    "blank": {
+      "path": "NEG/Blank/BK_05.mzML",
+      "bytes": 63794859,
+      "sha256": "2888f11a7bc3d6608e39d79ecd7d1bd61953d3d40c40fb65b543adb340ffd73a",
+      "ms1Scans": 1308,
+      "ms2Scans": 7766,
+      "totalSpectra": 9074,
+      "rtRangeSec": [
+        0.2,
+        1080.185
+      ],
+      "ms1RtRangeSec": [
+        0.2,
+        1079.82
+      ],
+      "ms2RtRangeSec": [
+        4.728,
+        1080.185
+      ]
+    }
+  }
+}

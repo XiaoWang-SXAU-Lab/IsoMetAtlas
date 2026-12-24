@@ -1,0 +1,203 @@
+:root {
+  color-scheme: light;
+
+  /* Typography — from the persisted Data-Dense Dashboard design system */
+  --font-sans: 'Fira Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Fira Code Variable', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Design-system primitives (blue data + amber highlights) */
+  --color-primary: #1e40af;
+  --color-primary-bright: #2563eb;
+  --color-secondary: #3b82f6;
+  --color-accent: #d97706;
+  --color-background: #f1f5f9;
+  --color-foreground: #0f1b33;
+  --color-card: #ffffff;
+  --color-muted: #e9eef6;
+  --color-muted-foreground: #475569;
+  --color-border: #dbe4f0;
+  --color-ring: #1e40af;
+
+  /* Canvas & surfaces — cool slate, crisp 1px borders */
+  --paper: #f1f5f9;
+  --paper-deep: #e8eef7;
+  --paper-light: #f8fafc;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-muted: #f8fafc;
+  --surface-sunken: #eef3f9;
+  --ink: #0f1b33;
+  --ink-strong: #081226;
+  --ink-soft: #334155;
+  --muted: #475569;
+  --faint: #64748b;
+  --line: #dbe4f0;
+  --line-strong: #c2d2e6;
+
+  /* Deep navy instrument shell */
+  --navy: #0b1730;
+  --navy-2: #102143;
+  --navy-3: #183460;
+  --side-ink: #eaf1fb;
+  --side-soft: #c4d4ea;
+  --side-muted: #8aa0bd;
+  --side-line: rgba(191, 219, 254, 0.12);
+  --side-line-strong: rgba(191, 219, 254, 0.24);
+  --side-input: #12223f;
+  --side-input-hover: #172c50;
+
+  /* Isotope language: 12C light blue, 13C heavy amber */
+  --teal: #2563eb;
+  --teal-deep: #1e40af;
+  --teal-bright: #60a5fa;
+  --teal-soft: #dbeafe;
+  --teal-wash: #eff6ff;
+  --orange: #d97706;
+  --orange-deep: #b45309;
+  --orange-soft: #fef3c7;
+  --gold: #d97706;
+  --gold-soft: #fef3c7;
+  --violet: #6d28d9;
+  --violet-soft: #ede9fe;
+  --sky: #0284c7;
+  --sky-soft: #e0f2fe;
+  --rose: #e11d48;
+  --rose-soft: #ffe4e6;
+  --green: #059669;
+  --green-soft: #d1fae5;
+
+  --success: #047857;
+  --success-soft: #d1fae5;
+  --warning: #b45309;
+  --warning-soft: #fef3c7;
+  --danger: #dc2626;
+  --danger-soft: #fee2e2;
+
+  --focus-ring: 0 0 0 3px rgba(59, 130, 246, 0.32);
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-pill: 999px;
+
+  --shadow-card: 0 1px 2px rgba(15, 27, 51, 0.05), 0 10px 24px -22px rgba(15, 27, 51, 0.32);
+  --shadow-float: 0 24px 56px -22px rgba(8, 18, 38, 0.42);
+  --shadow-side: 10px 0 32px -24px rgba(8, 18, 38, 0.5);
+
+  --sidebar-width: 366px;
+  --topbar-height: 64px;
+  --content-max: 1480px;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+a {
+  color: inherit;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+p,
+dl,
+dd,
+dt,
+ol,
+ul {
+  margin: 0;
+}
+
+ol,
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-secondary);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: rgba(59, 130, 246, 0.24);
+}
+
+.sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

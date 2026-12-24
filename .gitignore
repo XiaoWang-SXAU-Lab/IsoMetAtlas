@@ -1,6 +1,9 @@
 # Run outputs and data
 work/
 data/
+# Workbench source fixtures live under web/src/data and are part of the app.
+!web/src/data/
+!web/src/data/**
 *.mzML
 *.mzXML
 *.raw

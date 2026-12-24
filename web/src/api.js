@@ -1,10 +1,11 @@
 const base = import.meta.env.VITE_API_BASE || ''
 
 async function request(path, options = {}) {
-  const res = await fetch(`${base}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    ...options,
-  })
+  const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData
+  const headers = isForm
+    ? { ...(options.headers || {}) }
+    : { 'Content-Type': 'application/json', ...(options.headers || {}) }
+  const res = await fetch(`${base}${path}`, { ...options, headers })
   const text = await res.text()
   let body = null
   try {
@@ -19,23 +20,74 @@ async function request(path, options = {}) {
   return body
 }
 
+function queryString(params) {
+  const query = new URLSearchParams()
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') query.set(key, value)
+  })
+  const text = query.toString()
+  return text ? `?${text}` : ''
+}
+
 export const api = {
   health: () => request('/api/health'),
-  listJobs: () => request('/api/jobs'),
+  listJobs: (params) => request(`/api/jobs${queryString(params)}`),
   getJob: (id) => request(`/api/jobs/${encodeURIComponent(id)}`),
   createJob: (payload) =>
     request('/api/jobs', { method: 'POST', body: JSON.stringify(payload) }),
   cancelJob: (id) =>
     request(`/api/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+  retryJob: (id) => request(`/api/jobs/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
   artifacts: (id) => request(`/api/jobs/${encodeURIComponent(id)}/artifacts`),
   tables: (id) => request(`/api/jobs/${encodeURIComponent(id)}/tables`),
-  table: (id, params) => {
-    const query = new URLSearchParams()
-    Object.entries(params || {}).forEach(([key, value]) => {
-      if (value !== undefined && value !== null && value !== '') query.set(key, value)
-    })
-    return request(`/api/jobs/${encodeURIComponent(id)}/table?${query.toString()}`)
-  },
+  table: (id, params) =>
+    request(`/api/jobs/${encodeURIComponent(id)}/table${queryString(params)}`),
   log: (id) => request(`/api/jobs/${encodeURIComponent(id)}/log`),
   logUrl: (id) => `${base}/api/jobs/${encodeURIComponent(id)}/log`,
+
+  listProjects: () => request('/api/projects'),
+  createProject: (payload) =>
+    request('/api/projects', { method: 'POST', body: JSON.stringify(payload) }),
+  getProject: (id) => request(`/api/projects/${encodeURIComponent(id)}`),
+  updateProject: (id, payload) =>
+    request(`/api/projects/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  listSamples: (projectId) => request(`/api/projects/${encodeURIComponent(projectId)}/samples`),
+  registerSample: (projectId, payload) =>
+    request(`/api/projects/${encodeURIComponent(projectId)}/samples`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  uploadSample: (projectId, file, fields = {}) => {
+    const form = new FormData()
+    Object.entries(fields).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value).trim() !== '') {
+        form.append(key, String(value))
+      }
+    })
+    form.append('file', file, file.name)
+    return request(`/api/projects/${encodeURIComponent(projectId)}/samples/upload`, {
+      method: 'POST',
+      body: form,
+    })
+  },
+  deleteSample: (projectId, sampleId) =>
+    request(
+      `/api/projects/${encodeURIComponent(projectId)}/samples/${encodeURIComponent(sampleId)}`,
+      { method: 'DELETE' },
+    ),
+  listRuns: (projectId) => request(`/api/projects/${encodeURIComponent(projectId)}/runs`),
+  listAllRuns: (projectId) => request(`/api/runs${queryString({ project_id: projectId })}`),
+  createRun: (projectId, payload) =>
+    request(`/api/projects/${encodeURIComponent(projectId)}/runs`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getRun: (id) => request(`/api/runs/${encodeURIComponent(id)}`),
+  cancelRun: (id) => request(`/api/runs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+  retryRun: (id) => request(`/api/runs/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
+  runJobs: (id) => request(`/api/runs/${encodeURIComponent(id)}/jobs`),
+  getRunResults: (id) => request(`/api/runs/${encodeURIComponent(id)}/results`),
 }

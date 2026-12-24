@@ -6,6 +6,77 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
 
 ### Added
 
+- **Live run results endpoint and charts**: `GET /api/runs/{id}/results`
+  aggregates stored run summaries (FeatureFinder, consensus status + CONSENSUS
+  TSV feature counts, association batch summary, isotope, MS2 mirror, feature
+  network) with missing-artifact warnings. The live projects view renders six
+  real summary cards and five ECharts (consensus counts, MS2 assignment
+  outcomes, isotope chains/pairs, mirror statuses, network edges by kind) with
+  ChartCard fullscreen/reset support.
+- **Live projects view wired to the Go API** (web, `#/backend`): a new
+  `BackendView.vue` route lists/creates projects, uploads or registers mzML
+  samples, selects the reference sample, edits pipeline parameters, starts
+  full runs, polls step/job progress, cancels/retries runs, and inspects job
+  logs, artifacts and evidence-table lists. Vite dev/preview proxy `/api` to
+  `127.0.0.1:8080`; homepage and workbench topbar link to it. The stored
+  real-evidence workbench stays read-only and unchanged.
+- **M3 Go API orchestration completed** (backend): pure-Go SQLite metadata store
+  (`isometatlas.db`) for jobs/projects/samples/runs; project/sample CRUD with
+  multipart mzML upload and path registration (managed copies, SHA-256,
+  duplicate/path/symlink checks); full-run pipeline endpoint orchestrating
+  `openms_featurefinder → openms_consensus → associate_batch → isotope_pairing
+  → ms2_mirror → feature_network` as linked child jobs per polarity; standalone
+  `openms_consensus` job kind; job/run retry endpoints and restart recovery for
+  interrupted jobs/runs. PostgreSQL, auth and Vue upload screens remain later
+  milestones.
+- **UI redesign via ui-ux-pro-max skill** (web): installed upstream
+  `nextlevelbuilder/ui-ux-pro-max-skill` into OpenCode and applied its persisted
+  Data-Dense Dashboard design system (`design-system/isometatlas/MASTER.md`):
+  cool slate canvas, deep navy shell, blue primary + amber accent (blue = 12C
+  light, amber = 13C heavy), Fira Sans + Fira Code, crisp 1px borders and
+  8–12px radii. Rewrote the homepage CSS as a dark-hero data workbench landing
+  and migrated tokens, ECharts theme and all hardcoded warm-palette colours
+  across components and the 7 real-evidence steps.
+- **Real-data IsoMetAtlas front-end v1** (web): the legacy job dashboard is
+  replaced by a 7-step evidence workbench backed by the real legacy 4-run
+  negative-mode C18 export (`isometatlas-home-20261120`): real mzML scan
+  metadata, 34,551-row feature table, real CentWave tuning pilot, sample
+  diagnostics, 2,561 uniform light/heavy candidates, 13,903-node / 2,105-cluster
+  legacy network, 522 accepted (putative) annotations and a derived KEGG-gmx
+  over-representation analysis. Adds ECharts axis-zoom charts, a fullscreen
+  live-ECharts viewer, always-visible custom table scrollbars, real EIC/MS1/MS2
+  traces extracted from the four legacy mzML runs, and a feature-network trace
+  inspector adapted from the old `04_Dashboard` (mock EIC overlay + A/B MS1
+  relation overlay with m/z markers and adduct/neutral-loss annotation).
+  Single-QC, 4-of-29-run, no-ISNEG-in-export, ClassyFire-not-run and
+  putative-annotation boundaries are stated in the UI. Contract and provenance:
+  `docs/frontend-real-data-contract.md`; UI notes: `web/README.md`.
+- **IsoMetAtlas homepage** (`web/src/home/HomeView.vue`, route `#/`): an
+  editorial entry page built from the same real evidence — real P01092 daidzin
+  hero with an EIC sparkline from `realTraces`, five-number run ledger, seven
+  state-aware workflow cards, annotation evidence pull-quote (9/12 library
+  peaks at ±10 ppm — support, not identity), scope boundaries and closing CTA.
+  `App.vue` now routes `/` to the homepage and keeps `#/step/:id` deep links;
+  the workbench topbar/mobile brand return home; “Open workbench” resumes the
+  current step. Locked cards for new drafts; reduced-motion and 390–1440
+  responsive behaviour covered by browser QA.
+- **Two-slide 16:9 overview deck** (`IsoMetAtlas_two_slide_overview.pptx` + PDF):
+  slide 1 is a full-bleed 1600×900 homepage screenshot; slide 2 is a paper-style
+  five-panel figure (a–e) of the real evidence chain — peak picking → light–heavy
+  pairing → feature network (CL0007 graph + real A/B MS1 E02666) → MS2 annotation
+  mirror → KEGG-gmx functional annotation. Captions/footer carry the 4-run,
+  single-QC, putative-annotation and ClassyFire boundaries. Figure source,
+  capture notes and rebuild script live in `docs/frontend-v1/ppt/`.
+- **Clean 3:2 figure images for self-assembled slides** (`figures/`): homepage
+  with a blank top title band (3600×2400), a clean a–e results figure with a
+  blank top title band (2508×1672; c = CL0007 graph + real mock EIC + A/B MS1,
+  a/b/d/e with stat strips), plus the raw 16:9 homepage screenshot. Build
+  helper: `docs/frontend-v1/ppt/build_clean_figure.py`; no slide title, page
+  number or deck chrome baked into the two title-space images.
+- DSH UI/UX design-intelligence plugin installed from
+  `github.com/ChenYiming-aaa/dsh-ui-ux-pro-max` (v1.5.1) into the Desktop
+  profile; design_recommend / design_search / design_review tools + skill now
+  available. Profile-level change; not part of the repo runtime.
 - Native OpenMS execution mode (`--openms-root`) for packaged builds, plus a
   macOS osx-arm64 OpenMS bundle builder under `packaging/macos/`. Packaged apps
   run OpenMS directly and do not require Docker.
@@ -36,6 +107,22 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
   includes C12/C13/labeled-group presence, blank fraction, blank ratio and
   dataset-relative intensity thresholds. First filter/network comparison in
   `docs/feature-network-filtered-20261206.md`.
+- MS1 compound metadata schema and converters (`scripts/compound_library.py`)
+  for KNApSAcK CSV/TSV, KEGG COMPOUND flat files and PlantCyc/PATHWAY Tools
+  `compounds.dat`; separate `library-compounds.tsv` with formula, exact mass,
+  mass type, cross-references, pathways, taxonomy and manifest coverage.
+  RIKEN ReSpect/PMM are handled as MS2 MassBank/MSP inputs with `--source riken`.
+- Canonical spectral-library schema and converters for HMDB XML, GNPS MGF,
+  MassBank text records and MoNA JSON/MSP (`scripts/spectral_library.py`), with
+  a versioned TSV/manifest, source/licence hashes, predicted/in-silico flags
+  and validation. This is library preparation, not annotation search.
+- tidymass/metid `databaseClass` adapter
+  (`scripts/export_tidymass_library.R`, `scripts/tidymass_adapter.py`): reuses
+  existing HMDB/MassBank/MoNA/KEGG tidymass objects without re-downloading.
+  The R exporter reads S4 slots as attributes and does not load the metid
+  namespace; the Python side writes the canonical spectra/compound tables and
+  preserves the `mz` neutral-mass contract and missing-precursor flags.
+  See `docs/tidymass-library-adapter.md`.
 - `scripts/diagnose_legacy_feature_network.py`: matches legacy Mock network
   nodes/edges to current consensus features and classifies where each relation
   stops (unmatched, filtered, no edge, candidate, strong non-core, in

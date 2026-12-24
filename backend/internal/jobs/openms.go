@@ -16,6 +16,8 @@ type datasetManifest struct {
 	Samples []struct {
 		SampleID     string `json:"sample_id"`
 		Polarity     string `json:"polarity"`
+		Role         string `json:"role"`
+		Group        string `json:"group"`
 		NormalizedID string `json:"normalized_id"`
 		MzMLPath     string `json:"mzml_path"`
 		MzMLRel      string `json:"mzml_rel"`
@@ -229,9 +231,7 @@ func buildFeatureFinder(req map[string]any, dockerBin, openmsRoot string) (openm
 					"-algorithm:common:chrom_fwhm", strconv.FormatFloat(fwhm, 'f', -1, 64),
 					"-algorithm:common:chrom_peak_snr", strconv.FormatFloat(snr, 'f', -1, 64),
 				},
-				Env: []string{
-					"OPENMS_DATA_PATH=" + filepath.Join(nativeRootReal, "share", "OpenMS"),
-				},
+				Env: nativeToolEnv(nativeRootReal),
 			}
 		} else {
 			stepSpec = ExecSpec{
@@ -286,14 +286,26 @@ func buildFeatureFinder(req map[string]any, dockerBin, openmsRoot string) (openm
 }
 
 func nativeToolName() string {
+	return nativeToolNameFor("FeatureFinderMetabo")
+}
+
+func nativeToolNameFor(tool string) string {
 	if runtime.GOOS == "windows" {
-		return "FeatureFinderMetabo.exe"
+		return tool + ".exe"
 	}
-	return "FeatureFinderMetabo"
+	return tool
 }
 
 func nativeToolPath(openmsRoot string) string {
-	return filepath.Join(openmsRoot, "bin", nativeToolName())
+	return nativeToolPathFor(openmsRoot, "FeatureFinderMetabo")
+}
+
+func nativeToolPathFor(openmsRoot, tool string) string {
+	return filepath.Join(openmsRoot, "bin", nativeToolNameFor(tool))
+}
+
+func nativeToolEnv(openmsRoot string) []string {
+	return []string{"OPENMS_DATA_PATH=" + filepath.Join(openmsRoot, "share", "OpenMS")}
 }
 
 func nativeToolExecutable(info os.FileInfo) bool {

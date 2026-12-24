@@ -18,15 +18,17 @@ type Config struct {
 	DockerBin         string
 	OpenMSRoot        string
 	MaxConcurrentJobs int
+	MaxUploadBytes    int64
 }
 
 type Manager struct {
-	cfg     Config
-	store   *Store
-	runner  *Runner
-	mu      sync.Mutex
-	cancels map[string]context.CancelFunc
-	sem     chan struct{}
+	cfg      Config
+	store    *Store
+	runner   *Runner
+	mu       sync.Mutex
+	sampleMu sync.Mutex
+	cancels  map[string]context.CancelFunc
+	sem      chan struct{}
 }
 
 func NewManager(cfg Config) (*Manager, error) {
@@ -39,18 +41,70 @@ func NewManager(cfg Config) (*Manager, error) {
 	if cfg.MaxConcurrentJobs < 1 {
 		cfg.MaxConcurrentJobs = 2
 	}
-	store, err := NewStore(filepath.Join(cfg.DataDir, "jobs.json"))
+	if cfg.MaxUploadBytes <= 0 {
+		cfg.MaxUploadBytes = 2 << 30
+	}
+	store, err := NewStore(filepath.Join(cfg.DataDir, "isometatlas.db"))
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{
+	manager := &Manager{
 		cfg:     cfg,
 		store:   store,
 		runner:  &Runner{EngineBin: cfg.EngineBin, DockerBin: cfg.DockerBin},
 		cancels: make(map[string]context.CancelFunc),
 		sem:     make(chan struct{}, cfg.MaxConcurrentJobs),
-	}, nil
+	}
+	if err := manager.recoverInterrupted(); err != nil {
+		_ = store.Close()
+		return nil, err
+	}
+	return manager, nil
 }
+
+// recoverInterrupted marks jobs and runs that were in flight when the API
+// stopped as failed. Both can be retried afterwards; no run directory is
+// silently reused or overwritten.
+func (m *Manager) recoverInterrupted() error {
+	ts := now()
+	for _, job := range m.store.List() {
+		if job.Status == StatusQueued || job.Status == StatusRunning {
+			code := -1
+			job.Status = StatusFailed
+			job.FinishedAt = ts
+			job.ExitCode = &code
+			job.Error = "interrupted by API restart; retry to run again"
+			if err := m.store.Save(job); err != nil {
+				return err
+			}
+		}
+	}
+	for _, run := range m.store.ListRuns("") {
+		if run.Status != StatusQueued && run.Status != StatusRunning {
+			continue
+		}
+		run.Status = StatusFailed
+		run.FinishedAt = ts
+		run.Error = "interrupted by API restart; retry the run"
+		for i := range run.Steps {
+			switch run.Steps[i].Status {
+			case StepRunning:
+				run.Steps[i].Status = StepFailed
+				run.Steps[i].Error = "interrupted by API restart"
+			case StepPending:
+				run.Steps[i].Status = StepSkipped
+			}
+		}
+		if err := m.store.SaveRun(run); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m *Manager) DataDir() string { return m.cfg.DataDir }
+
+func (m *Manager) MaxUploadBytes() int64 { return m.cfg.MaxUploadBytes }
 
 func (m *Manager) Create(kind string, req map[string]any) (*Job, error) {
 	switch kind {
@@ -74,6 +128,10 @@ func (m *Manager) Create(kind string, req map[string]any) (*Job, error) {
 		if _, err := buildFeatureNetworkJob(req, m.cfg.EngineBin); err != nil {
 			return nil, err
 		}
+	case "openms_consensus":
+		if _, err := buildOpenMSConsensus(req, m.cfg.DockerBin, m.cfg.OpenMSRoot); err != nil {
+			return nil, err
+		}
 	default:
 		return nil, fmt.Errorf("unsupported job kind %q", kind)
 	}
@@ -83,6 +141,7 @@ func (m *Manager) Create(kind string, req map[string]any) (*Job, error) {
 		Kind:      kind,
 		Status:    StatusQueued,
 		CreatedAt: now(),
+		Attempt:   1,
 		// The caller may keep and mutate the request map after Create returns;
 		// the goroutine must read an independent copy.
 		Request: cloneRequest(req),
@@ -90,14 +149,57 @@ func (m *Manager) Create(kind string, req map[string]any) (*Job, error) {
 	if err := m.store.Save(job); err != nil {
 		return nil, err
 	}
+	snapshot := cloneJob(job)
+	go m.runStandalone(job)
+	return snapshot, nil
+}
+
+func (m *Manager) runStandalone(job *Job) {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.mu.Lock()
 	m.cancels[job.ID] = cancel
 	m.mu.Unlock()
-	// Take the snapshot before the goroutine starts mutating the internal job;
-	// cloning after `go m.execute` would race with status/started-at writes.
+	defer func() {
+		cancel()
+		m.mu.Lock()
+		delete(m.cancels, job.ID)
+		m.mu.Unlock()
+	}()
+	m.executeJob(ctx, job)
+}
+
+// RetryJob creates a fresh attempt of a failed/cancelled standalone job with
+// the same kind and request. Jobs that belong to a run must be retried via the
+// run endpoint so the run step bookkeeping stays consistent.
+func (m *Manager) RetryJob(id string) (*Job, error) {
+	old, ok := m.store.Get(id)
+	if !ok {
+		return nil, notFoundf("job %q not found", id)
+	}
+	if old.RunID != "" {
+		return nil, conflictf("job %q belongs to run %q; retry the run instead", old.ID, old.RunID)
+	}
+	if old.Status != StatusFailed && old.Status != StatusCancelled {
+		return nil, conflictf("job %q is %s; only failed or cancelled jobs can be retried", old.ID, old.Status)
+	}
+	attempt := old.Attempt + 1
+	if attempt < 2 {
+		attempt = 2
+	}
+	job := &Job{
+		ID:        newID(),
+		Kind:      old.Kind,
+		Status:    StatusQueued,
+		CreatedAt: now(),
+		Attempt:   attempt,
+		RetryOf:   old.ID,
+		Request:   cloneRequest(old.Request),
+	}
+	if err := m.store.Save(job); err != nil {
+		return nil, err
+	}
 	snapshot := cloneJob(job)
-	go m.execute(ctx, job)
+	go m.runStandalone(job)
 	return snapshot, nil
 }
 
@@ -120,7 +222,7 @@ func (m *Manager) Cancel(id string) error {
 	return nil
 }
 
-func (m *Manager) execute(ctx context.Context, job *Job) {
+func (m *Manager) executeJob(ctx context.Context, job *Job) {
 	select {
 	case m.sem <- struct{}{}:
 	case <-ctx.Done():
@@ -154,6 +256,8 @@ func (m *Manager) execute(ctx context.Context, job *Job) {
 		result = m.runRustJob(ctx, job, logFile, buildMs2MirrorJob)
 	case "feature_network":
 		result = m.runRustJob(ctx, job, logFile, buildFeatureNetworkJob)
+	case "openms_consensus":
+		result = m.runConsensus(ctx, job, logFile)
 	default:
 		result = execResult{ExitCode: -1, Err: fmt.Errorf("unsupported job kind %s", job.Kind)}
 	}

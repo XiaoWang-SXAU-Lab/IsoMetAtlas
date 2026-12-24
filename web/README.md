@@ -1,71 +1,244 @@
-# Vue application
+# IsoMetAtlas web — real reference workbench (v1)
 
-Status: **M4 scaffold implemented** — job dashboard with create, poll,
-log, artifact and cancel controls. Feature-table and MS1/MS2 viewers are next.
+Status: **front-end v1, real-data reference view**. The legacy job dashboard
+has been replaced by a homepage plus a step-by-step scientific workbench. The
+default workspace is a read-only view of a **real legacy IsoMetAtlas evidence
+export**; no synthetic result values are used in the current app.
 
-The UI talks to the Go API; OpenMS XML and mzML are handled by the backend
-services.
+## Homepage (`#/`)
+
+`web/src/home/HomeView.vue` is the new entry point. It is an editorial landing
+page built from the same real evidence as the workbench:
+
+- Asymmetric hero with an actual P01092 daidzin evidence object — real light /
+  heavy m/z, real library score, label p, mirror match and an inline EIC
+  sparkline drawn from `realTraces.pairing.eic` (no chart library needed, no
+  decorative fake data).
+- Real "run in numbers" ledger: 34,551 features · 2,561 candidates · 13,903
+  network nodes · 522 accepted annotations · 132 mapped to KEGG-gmx.
+- Seven workflow cards (state-aware: current step, loaded summaries, locked
+  cards for new drafts) that open the corresponding workbench step.
+- An annotation evidence pull-quote: 9 of 12 library peaks match at ±10 ppm —
+  "support, not an identity confirmation" — plus real score / mass error / MS2
+  peak facts.
+- A "Reading boundaries" section (4 of 29 runs, single QC, putative
+  annotations, ClassyFire not run) and a closing CTA.
+
+Navigation: root `/` opens the homepage; deep links such as
+`/#/step/network` still open the workbench directly. The topbar home icon and
+the mobile brand link return to `#/`. “Open workbench” resumes the current
+workspace step (persisted in `localStorage`), so a reviewer mid-project returns
+where they left off.
+
+## What the app shows
+
+The workflow is split into seven steps, each with a dark configuration sidebar
+(**Data input** / **Parameters**) and a warm-paper result panel containing
+charts, evidence cards and fixed-height tables.
+
+1. **Project initialization** — real 4-run negative-mode subset (`BK_05`,
+   `QC_01`, `soybean-C12-leaf-1`, `soybean-C13-leaf-1`), real mzML scan counts
+   and a validation report. Scope is explicit: 4 of 29 negative-mode runs;
+   `ISNEG` exists in the full manifest but not in this legacy export.
+2. **Peak picking & parameter sensitivity** — real xcms CentWave tuning pilot
+   (baseline / ppm8 / width3_20 / sn5), retained baseline, real RT × m/z feature
+   landscape, per-sample quantification and top features.
+3. **Data QC** — real sample correlation matrix, detection completeness,
+   blank/QC ratio and sample summary. Single-QC and blank-positive limitations
+   are shown, not hidden.
+4. **Light–heavy peak matching** — 2,561 real uniform candidates + 4,843
+   network-only hypotheses (kept separate); focused pair `P01092` (daidzin,
+   C21) with EIC overlay, apex MS1 spectra, carbon × label-probability scatter
+   and real candidate table.
+5. **Feature network** — real 13,903-node / 2,105-cluster legacy network;
+   focus cluster `CL0007` graph with clickable nodes/edges, a **mock EIC
+   overlay** and an **A/B MS1 relation overlay**. The trace interaction follows
+   the legacy `04_Dashboard` design (see below).
+6. **Metabolite annotation** — real accepted annotations (522 of 2,561
+   candidates; 64 MS2-level), daidzin `CP26086` observed MS2 vs 12-peak library
+   mirror, library provenance, source mix and 22-row candidate table.
+   Annotations remain **putative** (no standards / FDR / independent validation).
+7. **Functional & pathway annotation** — a documented **derived** KEGG-gmx
+   over-representation analysis from real accepted annotations and the legacy
+   KEGG-gmx pathway catalogue, plus pathway functional categories. ClassyFire
+   was not run in the legacy pipeline, so no chemical taxonomy is fabricated.
+
+## Real data provenance
+
+Source artifacts are outside the web package (and outside git). They are under
+the legacy handoff folder `IsoMetAtlas_handoff_20261119_1852/05-IsoMetAtlas`:
+
+- `04_Dashboard/data/sample-ingest/{summary,network,pairs,annotations,mirror}.json`
+  and `raw.rds` — real legacy evidence export (schema `isometatlas-dashboard-1`,
+  2026-11-20).
+- `01_Demo/NEG/{Blank,QC,Mock,Label}/*.mzML` — four real negative-mode runs
+  used for validation, EIC and MS1/MS2 extraction.
+- `01_Demo/NEG/Result/Peak_table.csv` — real feature table (34,551 rows).
+- `03_Analysis_Artifacts/runs/tuning-pilot-001{,-review}` — real CentWave
+  one-factor sensitivity pilot.
+- `03_Analysis_Artifacts/libraries/MetMiner-KEGG-gmx-001/` — legacy KEGG-gmx
+  compound/pathway catalogue used for the derived ORA.
+
+The full field contract and derivations are documented in
+[`docs/frontend-real-data-contract.md`](../docs/frontend-real-data-contract.md).
+Homepage and final 1440px evidence screenshots (home at 1440 / 1024 / 390,
+feature-network focus + real EIC/MS1 traces, pairing EIC/MS1, annotation mirror,
+expanded EIC) are in [`docs/frontend-v1/`](../docs/frontend-v1/). A two-slide
+16:9 PPT (`IsoMetAtlas_two_slide_overview.pptx`, plus PDF) lives in the repo
+root: slide 1 is the homepage screenshot; slide 2 is a five-panel a–e results
+figure. Source, capture notes and rebuild script: `docs/frontend-v1/ppt/`.
+The mzML traces are real native-RT extractions (`realTraces.js`), not simulated
+chromatograms. The app does **not** recompute results in the browser: step
+buttons replay the stored real evidence with progress feedback and are honest
+about that boundary. `New project` / local uploads only organise local inputs;
+all result panels remain the stored real reference evidence.
+
+## Legacy trace reference
+
+The feature-network EIC overlay and A/B MS1 overlay were adapted from the old
+`04_Dashboard` evidence board:
+
+- `web/src/components/NetworkTracePanel.vue` — EIC overlay of selected node +
+  cluster members; incident relation A/B MS1 spectra with dashed m/z markers
+  and an arrow labelled with the neutral loss/adduct.
+- `web/src/components/TracePanel.vue` — multi-sample EIC and apex MS1 row design.
+
+The new app keeps the interaction model but uses the current design tokens,
+ChartCard fullscreen/zoom controls, real trace data and a focused-cluster
+layout. The old dashboard remains unchanged.
 
 ## Develop
 
-Do not install `node_modules` in the Synology-synced checkout if the same tree
-is opened on Windows and macOS. Use a platform-local source copy for Vite, or
-reinstall after switching platforms; release builds must use `build.ps1` /
-`build.sh`.
+Synology Drive synchronises this checkout between machines, so do not install
+`node_modules` inside the workspace and do not build there. Use the platform
+build root:
 
-```bash
-cd web
+```sh
+export ISOMETATLAS_BUILD_ROOT="$HOME/Library/Caches/IsoMetAtlas-build/macos-arm64"
+./web/build.sh
+```
+
+For iterative development, sync/copy `web/` into
+`$ISOMETATLAS_BUILD_ROOT/web-src` (the build script does this), then:
+
+```sh
+cd "$ISOMETATLAS_BUILD_ROOT/web-src"
 npm ci
-npm run dev
+npm run dev -- --host 127.0.0.1 --port 4173
 ```
 
-Vite proxies `/api` to `http://127.0.0.1:8080`.
+The Vite dev server still proxies `/api` to `127.0.0.1:8080`, but the current
+step workbench does not call the Go API; it reads the real fixture module
+`web/src/data/real.js` plus real traces `web/src/data/realTraces.js`.
 
-## Build and serve
+## Live projects (`#/backend`)
 
-The build scripts copy the web source into the platform build root, run
-`npm ci`/`npm run build` there, and write `<build-root>/web-dist`:
+A separate **Projects & runs** view connects the app to the local Go API
+(`backend/`, M3 orchestration). It is reachable from the homepage nav, the
+workbench topbar and directly at `#/backend` (aliases `#/live`, `#/projects`).
 
-```powershell
-# Windows
-cd web
-powershell -ExecutionPolicy Bypass -File .\build.ps1
+- Project list + create (`GET/POST /api/projects`);
+- selected project header with `reference_sample` select (non-blank);
+- sample table with multipart mzML **upload** and local **path registration**
+  (managed copies + SHA-256), delete sample;
+- pipeline configuration form (polarity, workers/threads, FeatureFinder,
+  association, isotope, mirror and network parameters) and **Start full run**;
+- run history and selected-run panel with per-step status, child job links,
+  cancel, retry-as-new-run, job log viewer and evidence-table/artifact lists
+  (polled while queued/running);
+- **live run results** (`LiveRunResults.vue`, reading
+  `GET /api/runs/{id}/results`): six summary cards plus ECharts for consensus
+  feature counts, MS2 assignment outcomes per sample, isotope chains/pairs,
+  MS2 mirror statuses and feature-network edges by relation kind, with
+  fullscreen/reset via `ChartCard` and missing-artifact warnings.
+
+In Vite dev/preview the `/api` proxy forwards to `127.0.0.1:8080` (configured in
+`vite.config.js`). Start the API with `isometatlas-api --addr 127.0.0.1:8080`
+(the same binary also serves the built web UI at `:8080` directly). When the
+API is offline the page shows an explicit offline panel instead of fake data.
+The stored real-evidence workbench (`#/` and `#/step/:id`) remains unchanged
+and is still a read-only view of the legacy 4-run export; live-run result
+browsers for assigned MS2/network/annotation tables are the next M4 increment.
+
+## Checks / build
+
+```sh
+cd "$ISOMETATLAS_BUILD_ROOT/web-src"
+npm test            # data invariants, formatting helpers, legacy refresh-gate tests
+npm run build       # production bundle
 ```
 
-```bash
-# macOS/Linux
-cd web
-./build.sh
+`./web/build.sh` copies the source to the platform build root, runs `npm ci`,
+`npm test`, `npm run build`, and writes `<build-root>/web-dist`. The Go API can
+serve that directory at `:8080` as before (route fallback is client-side).
+
+## Interaction contract
+
+- **Homepage:** sticky section nav (smooth scroll, respects reduced motion),
+  real evidence hero, ledger, seven state-aware step cards, annotation quote,
+  scope boundaries, closing CTA. Step cards are buttons; cards for locked steps
+  are disabled on a new draft. `Open workbench` resumes the current step,
+  `Explore the feature network` jumps to step 05 when it is unlocked. Browser
+  back/forward works between `#/` and `#/step/:id`.
+- **Sidebar:** workflow states, Data input and Parameters per step, primary
+  continue/load CTA. Real inputs are mostly read-only; project init can still
+  load the reference dataset, add local mzML files and map a sample sheet.
+- **ECharts:** every Cartesian chart has both-axis zoom (`axisZoom`: inside +
+  slider for x and y), drag-to-pan, wheel zoom, reset, replay and a top-right
+  **expand** button. Expand opens a full-viewport interactive ECharts widget
+  with its own reset, focus trap, Esc close and focus restoration.
+- **Tables:** DataTable uses a fixed viewport height and wide min-width with a
+  custom, always-visible horizontal + vertical scrollbar pair (drag the thumbs,
+  click tracks, wheel vertically, Shift + wheel sideways, arrow keys on a
+  focused scrollbar). Native overlay scrollbars are hidden because they are
+  invisible on macOS until used.
+- **Network traces:** click a focus-cluster node in the graph (or the node
+  inspector) to redraw the real mock EIC overlay; select an incident relation
+  to redraw the A/B MS1 overlay and inspect the relation's m/z delta and
+  annotation. Fullscreen expansion works for both.
+- **Export:** topbar `Export review` downloads a JSON review pack of real
+  metrics, focused evidence and provenance; each DataTable can export CSV.
+- **Responsive:** sidebar becomes a drawer under 1120px; chart grid stacks;
+  390px has no horizontal overflow.
+
+## Files
+
+```text
+src/App.vue                    hash routing: homepage ↔ real step shell + viewer + dialog
+src/home/HomeView.vue          editorial homepage (hero, ledger, workflow, evidence, scope, CTA)
+src/store/workspace.js         real read-only evidence state + new-project flow
+src/data/real.js               generated real reference data (from legacy export)
+src/data/realTraces.js         native mzML EIC / MS1 / MS2 traces (real)
+src/data/steps.js              real workflow copy and summaries
+src/steps/real/                Real*View.vue step result panels
+src/components/sidebar/RealStepConfig.vue  real Data input / Parameters panes
+src/components/charts/         EChart, ChartCard, FigureViewer
+src/components/                shell: topbar, sidebar, header, empty/running, table
+src/charts/                    palette, theme helpers, axis zoom, group colours
+src/styles/ + src/styles.css   warm-paper + deep-ink design tokens
 ```
 
-Start the API with the same `ISOMETATLAS_BUILD_ROOT`; it serves
-`<build-root>/web-dist` by default:
+src/backend/BackendView.vue  live projects, upload/register, run config, run/step/job viewer
+src/api.js                   typed-ish fetch wrapper for jobs/projects/samples/runs
+src/backend/                 live backend view (separate route `#/backend`)
 
-```bash
-"$ISOMETATLAS_BUILD_ROOT/bin/isometatlas-api" --addr 127.0.0.1:8080 --data-dir work/api
-```
+The previous simulated 29-run demo views/data remain in the source tree for
+reference (`src/steps/Step*View.vue`, `src/components/sidebar/*Config.vue`,
+`src/data/demo.js`) but are **not imported by the current app** and are not in
+the production bundle. They are kept only as an archive of the first design
+iteration; the active application is the real-data view described above.
 
-Open `http://127.0.0.1:8080`. The Go static handler serves the built assets and
-falls back to `index.html` for client-side routes. See `BUILDING.md` for the
-build-root layout.
+## Known limits / next steps
 
-## Current screens
-
-- API health indicator;
-- new job form:
-  - Rust `associate_batch`;
-  - OpenMS `openms_featurefinder` with noise/ppm/FWHM/SNR, polarity, workers,
-    threads;
-  - Rust `isotope_pairing` from a consensus TSV;
-  - Rust `ms2_mirror` from a pair CSV and assignment directory;
-- job list with status badges;
-- job detail: timestamps, exit code, run directory, artifacts, CSV/TSV table
-  browser with paging and exact-value column filters, live log, cancellation.
-
-## Next
-
-- upload/register mzML and sample metadata;
-- Parquet/feature-table browsing (the current evidence browser reads CSV/TSV);
-- MS1/MS2 assignment viewer with `unique / shared_best_owner /
-  shared_non_owner / ambiguous / no_feature` filters;
-- ECharts views for feature networks and annotation evidence.
+- No live processing: uploads do not trigger OpenMS/Rust/tidymass recomputation.
+  Wire the step CTAs to backend jobs when the API contracts are ready.
+- Real reference subset is 4 negative-mode runs; full 29-run manifest (with
+  `ISNEG`) and positive-mode evidence are out of scope for this legacy export.
+- One QC injection: reproducibility/drift not estimable. Blank-positive
+  features are common in the legacy feature table; no synthetic gates substitute.
+- Annotation is putative with no standards/FDR. ClassyFire chemical classes were
+  not run; pathway categories are shown with the generated ORA.
+- Derived KEGG-gmx ORA maps 132 of 522 accepted annotations (85 distinct KEGG
+  IDs) into 106 tested pathways; only phenylpropanoid biosynthesis passes
+  BH FDR < 0.05 (FDR 0.0053), so the real signal is modest and exploratory. The
+  mapping/background choices are documented in the data module and contract.

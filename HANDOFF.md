@@ -1,6 +1,240 @@
 # 开发交接 · 2026-12-02
 
-## 2026-12-06 办公室 Windows 接续 + 2026-12-10 Mac 收尾（最新，先读这一节）
+## 2026-12-24 M4 前端接入实时后端（Live projects / `#/backend`）
+
+- 新增 `web/src/backend/BackendView.vue` + 路由 `#/backend`（别名 `#/live`、`#/projects`）：
+  项目列表/创建、项目 reference sample 选择、样本表、mzML multipart 上传、路径注册、
+  删除、完整 run 参数表单、启动 run、run 历史、选中 run 的逐步状态/子 job ID、取消、
+  失败重试（新 run）、job 日志查看器、证据表/产物列表；queued/running 时每 1.5s 轮询。
+- `web/src/api.js` 补全 M3 项目/样本/上传/run/job 接口（FormData 不做 JSON content-type）；
+  `web/vite.config.js` 同时配置 dev 与 preview 的 `/api` 代理到 `127.0.0.1:8080`。
+- 导航入口：首页 home-links 加 “Live projects”，workbench topbar 加 “Live projects”链接；
+  App.vue 路由新增 backend 分支及 title；未改动原有真实证据 workbench（仍为只读 legacy 导出）。
+- QA：用真实 API binary + fake native OpenMS/engine fixture 在浏览器走通全流程（创建项目 →
+  上传 3 个 + 注册 1 个样本 → 选 reference → Start full run → 全部 6 步成功 → 点最后一步 Log
+  显示 log + 4 张表；0 console/page errors）；390px `scrollWidth == clientWidth` 无横向溢出；
+  home-responsive / home-interact 回归通过；`bash web/build.sh` 通过（22/22 tests）。
+- 当前本机 API 已用真实 binary 起在 `127.0.0.1:8080`（data dir 在 build root
+  `api-data/`，实时 4173 preview 通过代理连接）；本机 Colima/Docker 未启动、无 native
+  OpenMS root，所以真实 OpenMS 步骤需先启动 Docker/OpenMS 才能跑通。
+- 追加：`GET /api/runs/{id}/results`（Go 聚合 featurefinder/consensus/associate/
+  isotope/mirror/network 摘要 + CONSENSUS TSV 计数，缺失产物记 warnings）；
+  `web/src/backend/LiveRunResults.vue` 在 run 详情下显示 6 个统计卡 + 5 张 ECharts
+  （consensus、MS2 assignment outcomes、isotope chains/pairs、MS2 mirror、network
+  edges by kind；ChartCard 支持全屏/重置），QA fixture 验证 5 图 6 卡无报错。
+- 未完成：Parquet viewer、MS1/MS2 assignment viewer、Postgres/auth。
+
+## 2026-12-24 M3 Go API 编排补完（SQLite / 上传注册 / 完整 run / 重试恢复）
+
+- 新增 SQLite 持久化（`modernc.org/sqlite` v1.39.1，纯 Go）：`<data-dir>/isometatlas.db`
+  存 jobs / projects / samples / runs；替代原 `jobs.json`。
+- 新增项目/样本 API：`GET/POST /api/projects`、`GET/PATCH /api/projects/{id}`、
+  `GET/POST /api/projects/{id}/samples`（路径注册）、`POST .../samples/upload`
+  （multipart 流式上传，最大 2 GiB，字段顺序无关）、`GET/DELETE .../samples/{sampleId}`。
+  上传/注册统一复制到 `projects/<id>/mzml/<polarity>/<normalized_id>.mzML`，记录
+  bytes + SHA-256，拒绝重复 sample_id / 重复 (polarity, normalized_id)、路径逃逸/符号
+  链接逃逸和 blank 参考样本。
+- 新增完整 run 编排：`POST /api/projects/{id}/runs` 校验配置并写不可变
+  `projects/<id>/runs/<run-id>/dataset-manifest.json`，依次执行子 job：
+  `openms_featurefinder → openms_consensus（FeatureLinkerUnlabeledKD + TextExporter，
+  排除 blank）→ associate_batch → isotope_pairing → ms2_mirror → feature_network`
+  （按极性拆分后续步骤）。子 job 带 `project_id/run_id/step`；`GET /api/runs/{id}`、
+  `/api/runs/{id}/jobs`、`/api/jobs?run_id=` 可查。`reference_sample` 校验并记录在
+  config/manifest；沿用已验证的 `scripts/openms_consensus.py` 基线，不做额外 RT alignment。
+  新增独立 job kind `openms_consensus`（Docker/native，取消时清理命名容器）。
+- 重试与恢复：`POST /api/jobs/{id}/retry`（失败/取消的独立 job，记录 `retry_of` +
+  attempt）、`POST /api/runs/{id}/retry`（新 run ID + 新输出目录）；API 启动时把残留
+  queued/running 的 job/run 标为 failed（"interrupted by API restart"）供重试。
+- 验证：`go test ./...`、`go test -race ./...`、`go vet ./...` 通过；新增 SQLite 持久化、
+  sample 生命周期、consensus builder/blank 排除、fake OpenMS/Rust 全链路 run、run/job
+  重试、重启恢复、HTTP multipart 上传等测试；`bash backend/build.sh` 构建 API 二进制到
+  `~/Library/Caches/IsoMetAtlas-build/macos-arm64/bin/isometatlas-api`。
+- 未做/边界：PostgreSQL、auth/多租户、Parquet 浏览、Vue 上传/run 界面（M4）。
+  `backend/README.md` 已同步 API/存储/流水线说明；`docs/m3-api-20261201.md` 追加完成记录。
+
+## 2026-12-24 前端 UI 重设计（ui-ux-pro-max 设计系统）
+
+- 安装上游 `nextlevelbuilder/ui-ux-pro-max-skill`（commit `96cb393`）到 OpenCode
+  `~/.config/opencode/skills/ui-ux-pro-max`（此前只有 DSH 移植插件 v1.5.1，OpenCode 未安装）。
+- 按 skill 的 `--design-system` 结果（`design-system/isometatlas/MASTER.md`）重做视觉系统：
+  Data-Dense Dashboard / App Shell，冷调 slate 画布（`#f1f5f9`）、深海军蓝外壳
+  （`#0b1730`）、蓝色主色（`#1e40af/#2563eb`）+ 琥珀高亮（`#d97706`），1px 边框、
+  8–12px 小圆角；字体换为 Fira Sans（正文/标题）+ Fira Code（数据/等宽）。
+  同位素语义沿用：蓝色 = ¹²C/light，琥珀 = ¹³C/heavy。
+- `web/src/styles/tokens.css` 全量更新 tokens；`web/src/charts/theme.js` 同步 ECharts
+  配色与字体；全站 33 个 `.vue/.css/.js` 的旧暖色/teal/orange 硬编码色值统一映射到新色板。
+- `web/src/home/HomeView.vue` 样式整体重写：深蓝 hero + 实时证据卡、KPI ledger 卡片、
+  4 列 workflow bento（network 卡跨 2 列）、深蓝 evidence quote、4 色顶边 scope 卡、
+  干净的 close band；模板结构、真实数据、路由、QA class 与 reduced-motion 全部保留。
+- `ChartCard` / `MetricStrip` / `DataTable` / `FigureViewer` / `EmptyState` 收紧圆角与阴影。
+- 验证：`bash web/build.sh`（`npm ci` + 22/22 tests + vite build）通过；preview 已重启
+  在 `http://127.0.0.1:4173/`；home-responsive（1440/1280/1024/768/390 无横向溢出、0 error）、
+  home-interact、home-draft、home-final-smoke 等 QA 通过；7 步 × 1440 截图无报错。
+- 注意：`docs/frontend-v1/` 旧截图与 `figures/`、根目录两页 PPT 仍是旧暖纸视觉，
+  需要新视觉素材时用新 QA 截图重新生成。
+
+## 2026-12-18 前端 v1 真实数据版完成（先读这一节）
+
+### 这轮完成了什么
+
+- 把 `web/` 从 29-run 模拟 demo 切到**真实 legacy IsoMetAtlas 4-run 负离子证据**：默认工作台
+  7 步（Project setup → Peak picking → Data QC → Light–heavy pairing → Feature network →
+  Metabolite annotation → Functional & pathway annotation）全部用真实数据，不再用任何模拟数字。
+- 真实数据来源与限制全部记录在 `docs/frontend-real-data-contract.md`（末尾「Delivery notes」
+  列出实际数字、偏差、trace 参数和 UI 边界）。**不要**把 legacy 4-run 子集说成 full-C18；
+  不要补 ISNEG；不要把 putative annotation 说成 confirmed identity；不要声称 ClassyFire 已跑。
+- Feature network 的 **mock EIC overlay + A/B MS1 relation overlay** 参考了旧
+  `04_Dashboard/web/src/components/NetworkTracePanel.vue`（点节点/点 incident edge → 更新
+  EIC/MS1，按节点颜色、m/z 虚线、中性丢失/加合箭头），用真实 mzML 重新抽取，并接入新 UI 的
+  缩放/全屏/详情卡交互。旧 dashboard 未改动。
+- DSH 插件 `dsh-ui-ux-pro-max` v1.5.1 已安装到 Desktop profile（`plugin_manager`
+  install_bundle → applied；skill / design_* 工具可用）。插件本体在
+  `~/Documents/deepseek-harness/plugins/dsh-ui-ux-pro-max`，不是本 repo 的运行依赖。
+- **Homepage（2026-12-18 后续追加）**：`web/src/home/HomeView.vue` 为进入
+  `#/` 的新首页（editorial landing：真实 P01092 证据 hero 卡 + 真实 EIC SVG
+  sparkline、5 个真实数字 ladder、7 张状态感知的 workflow 卡、annotation 9/12
+  的 evidence pull-quote、4 条 scope 边界、closing CTA）。`App.vue` 增加 hash 路由：
+  `/`/`#/` = 首页，`#/step/:id` 仍是可直接打开的 workbench deep link；workbench
+  topbar 加 home 图标，mobile brand 回到 `#/`；“Open workbench” 续接当前
+  workspace step（localStorage）。新 draft 时后续步骤卡锁定；直接访问 locked
+  step 回退到当前 step。首页仍全部读真实 `realData` / `realTraces`，没有
+  新增模拟数字；样式继续使用暖纸/深墨/teal-orange tokens。
+- **两页 16:9 PPT（2026-12-18 追加）**：根目录
+  `IsoMetAtlas_two_slide_overview.pptx`（+ 同名 `.pdf` 预览，13.333×7.5 in）。
+  Slide 1 = 1600×900（DPR2）homepage 全屏截图；Slide 2 = 论文式五联组图
+  **a–e**：a Peak picking → b Light–heavy pairing → c Feature network（CL0007
+  graph + real A/B MS1 E02666 + legend/focus/relation rail + mock EIC apex facts）
+  → d Metabolite annotation（MS2 mirror）→ e Functional annotation（KEGG-gmx ORA
+  bubble）。图来自真实 app charts（2× capture，裁掉 dataZoom slider）；版面脚本
+  `docs/frontend-v1/ppt/build_two_slide_ppt.py`，截图预览
+  `docs/frontend-v1/slide-1-homepage.png` / `slide-2-evidence-figure.png`，
+  构建说明 `docs/frontend-v1/ppt/README.md`。LibreOffice 渲染逐页检查无 overflow /
+  overlap；PPT 结构 2 slides、16:9、slide 1 全幅图。
+- **Clean 3:2 图（2026-12-18 再追加，用户自己做 PPT）**：`figures/`
+  - `IsoMetAtlas_homepage_3x2_title-space.png`（3600×2400，3:2；顶部 375px 留白
+    标题带 + homepage 截图）
+  - `IsoMetAtlas_results_figure_3x2_title-space.png`（2508×1672，3:2；a–e 五联
+    干净组图，无 deck 标题/页码；顶部 ~15% 空白标题区；c 面板含 CL0007 graph +
+    mock EIC overlay + A/B MS1 E02666，a/b/d/e 带 compact stat strip）
+  - `IsoMetAtlas_homepage_16x9_raw.png`（3200×1800，纯 16:9 截图，无标题带）
+  构建：`docs/frontend-v1/ppt/build_clean_figure.py`（3:2 源 slide → LibreOffice
+  240 DPI render → PNG）；homepage clean 由 PIL 在截图上加同款纸背景标题带。
+  预览/说明：`docs/frontend-v1/ppt/README.md`。不再要求用户使用 root 的两页 PPT，
+  但旧 PPT/PDF 仍保留未删。
+
+### 关键文件
+
+| 文件 | 说明 |
+| --- | --- |
+| `web/src/data/real.js` | 2,221,958 B；pure ESM；`realProject`, `realData`；223/223 独立校验通过 |
+| `web/src/data/realTraces.js` | 196,732 B；4 个真实 mzML 的 native-RT EIC/MS1/MS2；pyteomics 抽取 |
+| `web/src/data/build-real-data.py` | 确定性数据构建（3.4 s，重复构建 byte-identical） |
+| `web/src/data/build-traces/` | 真实 trace 抽取/校验脚本 + README + summary |
+| `web/src/store/workspace.js` | 真实证据只读 store；new-project 逐步「加载」真实结果；无 dirty/stale |
+| `web/src/data/steps.js` | 真实 7 步文案/摘要（project/peak/qc/pairing/network/annotation/pathway） |
+| `web/src/steps/real/Real*View.vue` | 7 个真实结果页（Init/Peak/Qc/Pairing/Network/Annotation/Pathway） |
+| `web/src/components/sidebar/RealStepConfig.vue` | 真实 Data input / Parameters 侧栏（只读参数+项目输入） |
+| `web/src/App.vue`, `AppTopbar.vue`, `WorkflowSidebar.vue` | hash 路由（home ↔ workbench）+ shell 真实文案 + 真实 view 挂载 |
+| `web/src/home/HomeView.vue` | 新首页（hero / ledger / workflow / evidence quote / scope / CTA） |
+| `web/test/real-data.test.mjs` | 9 个真实数据 invariant 测试；连同旧测试 `npm test` 22/22 |
+| `web/README.md` | 真实版使用/交互/数据来源/限制说明 |
+| `docs/frontend-real-data-contract.md` | 数据契约 + 实际交付数字 + 偏差（新增 Delivery notes） |
+
+旧模拟 `web/src/data/demo.js`、`web/src/steps/Step*View.vue`、旧 `sidebar/*Config.vue` 仍留在
+源码树里作为第一版设计归档，但**未被 App import、不进 bundle**；`web/README.md` 已注明。
+
+### 核心真实数字（最终，已由数据构建器核验）
+
+- 样本 4：BK_05(Blank, 1), QC_01(QC, 2), soybean-C12-leaf-1(mock, 3), soybean-C13-leaf-1(label, 4)；
+  每个约 60.8–61.0 MiB；4-run subset / 全 C18 manifest 29 runs（**ISNEG 在 full manifest，但不在
+  本 export**）。单 QC → 不计算 QC–QC reproducibility / drift，UI 明示。
+- Peak：34,551 features；Σnpeaks 52,041（legacy summary 52,124，Δ83 已记录）；4 个 CentWave
+  tuning profiles，**baseline retained**，从不自动应用；473 features 在 4 run 都检出。
+- QC：C12–QC r=0.688，C13–QC r=0.634，median pairwise r=0.441；blank/QC paired 1,107，median
+  ratio 0.811，14.9% <0.05；blank detected 3,699；**无 pass/fail gate**。
+- Pairing：7,404 pair rows = 2,561 uniform candidates + 4,843 network-only hypotheses；522
+  annotated（64 MS2-level incl. 1 carbon conflict + 458 MS1-only）；1,046 with network support；
+  focused **P01092**（daidzin，C21，light 461.1105 / heavy 482.1810，label p 0.9647）。
+- Network：**13,903 nodes** = 5,155 clustered + 8,636 singletons + 112 candidate-only
+  （legacy summary 13,791 的差异已记录）；4,561 edges = isotope 2,997 / adduct 825 / ISF 739，
+  core 3,091 + context 1,470；2,105 clusters（2–13，largest 13）。Focus **CL0007**：8 nodes，
+  11 intra edges，4 incident edges，context 节点 M503T312_NEG（ISF E03559）。
+- Annotation：2,561 candidates / 522 accepted；64 MS2-level / 458 MS1-only；538 MS1 C-conflict /
+  1,501 unannotated；median score 0.844；CP26086 daidzin 的 observed MS2（mock，scan 2628，
+  RT 311.904 s，28 peaks，CE 40）vs 12-peak library mirror，±10 ppm 下匹配 9/12（**没有重算
+  cosine，也不声称 identity confirmed**）；sources MassBank 154 / PlantCyc-gma 139 / KEGG-gmx 99 /
+  HMDB 81 / MoNA 49；22-row table。
+- Pathway（derived ORA）：522 accepted → **132 mapped / 85 unique KEGG IDs → 106 pathways tested**
+  （3 条 QC-only 0 背景通路排除）→ background 1,308；hypergeometric + BH → **仅 1 条显著**：
+  phenylpropanoid biosynthesis 10/36，FDR 0.00529；Isoquinoline alkaloid FDR 0.0505（ns）。
+  Sankey 是 top 8 by FDR（并注明只有 1 条显著），不是「8 条显著」。ClassyFire 未运行；12 个
+  KEGG BRITE functional categories（重叠计数，和 183≠85）已注明不是化学分类。
+- Traces：native mzML RT；`scan start time` 单位是分钟 ×60（与 legacy raw.rds 对过）。EIC 是
+  ±30 s 内全部 72 个 MS1 scan（0.83 s 间隔；无 interpolation；保留 0）。CP26086 mock EIC apex
+  310.615 s / 105,162,552（比 feature RT 311.919 早 1.30 s，UI 脚注写明）。Pairing light/heavy
+  apex 310.615 / 311.045 s；blank-heavy 是真实 72 个 0。Observed MS2 只有 28 peaks（真实谱）。
+
+### 验证记录（2026-12-18，build root 副本）
+
+- 构建根：`$HOME/Library/Caches/IsoMetAtlas-build/macos-arm64/web-src`（Synology 树不装
+  node_modules，不在此构建）。`npm test` → **22/22 pass**；`npm run build` → OK（bundle ~3.5 MB，
+  主要是真实 `real.js` 2.2 MB + ECharts）。
+- 7 步 × 1440：全渲染，**0 console/page errors**；图表数 project 2 / peak 4 / qc 3 / pairing 4 /
+  network 5 / annotation 3 / pathway 3 = **24**；表格 7 个，固定高度自定义滚动条；
+  `expand-audit`：24/24 全屏打开、canvas 正常、Esc 关闭、焦点恢复、`#app inert` 与 body 锁恢复。
+- 响应式 1440/1280/1024/768/390 × 7 步：文档 `scrollWidth == clientWidth`（无横向溢出）；
+  390 drawer 打开→点 Data QC→关闭并导航正常；`#topbar-menu` 正常。
+- 表格：peak/qc/pairing/network/annotation/pathway 及 project 的横向/纵向自定义滚动条按需
+  出现并可拖拽（overflows 实际 drag 验证；project table 仅横向溢出，QC 4 行 1440 下刚好无
+  溢出——track 仍可见，idle 状态）。native overlay bar 已隐藏。
+- Network 交互：默认 CP26086 / E02666；点 member M462 → identity、EIC aria-label、MS1
+  relation 全部更新为 M462 / E00027；点 E03559（ISF）→ 切到 CP26086，MS1 =
+  `A M503T312_NEG → B M461T312_3_NEG`、`Acetyl · 42.011 Da`；直接点 ECharts graph node
+  （M462/CP26086/M451）和 edge（E00027）均生效；无错误。
+- Zoom：EIC 滚轮后图像改变、Reset axes 后视觉恢复（±抗锯齿像素 hash 不同但读数相同）；
+  fullscreen EIC canvas 1378×747 可交互；所有 Cartesian charts 都用 `axisZoom({x,y})`。
+- New project 全流程（fresh localStorage）：New project → empty → 加载 real 4-run reference →
+  Validate → Continue/Load 重复 7 步 → 全部完成 → Export review pack JSON
+  (`isometatlas-real-review-DRAFT-01-2026-12-18.json`) → reload 后状态/步骤保持；0 errors。
+  导出含 real metrics（features 34,551 / accepted 522 / focusedPair P01092）与 provenance。
+- `Export review` 顶栏按钮与 sidebar CTA 共用 `exportReviewPack`；CSV 下载/排序/列宽等在
+  pipeline agent 的 QA 中也已覆盖（Peak/QC/Pairing）。
+- **Homepage QA（追加）**：1440/1280/1024/768/390 全页：无 console/page errors、
+  `scrollWidth == clientWidth`；hero H1 / 证据卡 / ledger / 7 step cards / quote /
+  scope / close CTA 均正常。路由：`/` → `#/` 首页，title 正确；点 Feature network
+  card → `#/step/network`；topbar home 图标/mobile brand → 回 `#/`；browser
+  back/forward 在首页与 step 间正常；deep link `#/step/peak` + reload 保持；
+  unknown hash 回首页；locked deep link 回退当前 step。`The workflow` / `The evidence`
+  / `Scope` 平滑滚动落点距 sticky nav 88px。新 draft：cards 2–7 disabled、状态
+  `Local draft · 0/7 loaded`、`Open workbench` → project empty state。reduced-motion：
+  hero 动画 none、sparkline dashoffset 0（可见）；无模拟数字。构建后 4173 预览
+  仍为最新。截图：`docs/frontend-v1/home-1440.png`、`home-1440-full.png`、`home-1024.png`、`home-390.png`；QA 截图在 build root `qa-tools/shots/home-*`。
+
+### 预览 / 构建
+
+```sh
+BUILD_ROOT="$HOME/Library/Caches/IsoMetAtlas-build/macos-arm64"
+rsync -a --exclude node_modules --exclude dist web/ "$BUILD_ROOT/web-src/"
+cd "$BUILD_ROOT/web-src" && npm test && npm run build
+# 本轮预览由 build root 的 vite dev（4173）提供；用户浏览器 http://127.0.0.1:4173/
+# QA 脚本在 $BUILD_ROOT/qa-tools/（playwright-core 1.66.1；Chrome 路径）
+# 若 dev job 挂了，起新的：npm run dev -- --host 127.0.0.1 --port 4173
+```
+
+### 仍未做 / 边界
+
+- 浏览器不重算任何真实分析；step 只是加载存储的 legacy 证据（顶部/footer/README 都写明）。
+  接真实后端 job（OpenMS/tidymass/Rust）是下一步；上传的本地文件只进 input inventory。
+- 本 export 只有 4 个 neg run（1 QC，无 ISNEG）；full manifest 29 run、pos 数据、IS 定量、
+  QC–QC 重复性、drift、ClassyFire chemical class 都不在 v1 范围。
+- ORA 是文档化 derived analysis（132 mapped / 85 IDs / 106 tested / 1 significant），
+  依赖 putative accepted annotations，不可当因果或通路活性结论。
+- **不要**在未同步 build root 的情况下声称 4173 已更新；本轮最终版需把最新
+  `web/src/steps/real/` 和 `web/src/data/` 再 rsync 一次后 build。
+
+---
+
+## 2026-12-06 办公室 Windows 接续 + 2026-12-10 Mac 收尾（历史，保留）
 
 - 起点：分支 `feature-network-handoff-20261202`，工作树干净；本机 Windows 11 +
   Go 1.27.4 + Rust 1.99.1 + Node 24.15.0 + Python 3.13.14。GitHub fetch 因本机
@@ -62,9 +296,28 @@
 - 2026-12-10 Mac 收尾：在当前 Mac 上 `git fetch` / `git push` 成功；handoff
   分支与 origin 同步，工作树干净。`origin/main` 的 `2cce1f0`（2026-12-01）与
   handoff 分支从 `95354e3` 分叉，未合并；先比较 diff，不要直接 merge。
+- 2026-12-10 谱库格式层：新增 MS2 canonical schema + HMDB/GNPS/MassBank/MoNA/MSP
+  转换器（`scripts/spectral_library.py`），以及 MS1 compound schema +
+  KNApSAcK/KEGG/PlantCyc 转换器（`scripts/compound_library.py`）；RIKEN
+  ReSpect/PMM 走 MassBank/MSP `--source riken`。当时 50 Python tests pass；
+  仅准备层，谱库搜索/注释未实现；见 `docs/spectral-library-schema.md` 和
+  `docs/compound-library-schema.md`。
+- 2026-12-10 tidymass 库适配层：新增 `scripts/export_tidymass_library.R` +
+  `scripts/tidymass_adapter.py`，直接复用旧 tidymass `databaseClass` 对象
+  （`massdbbuildin` HMDB/MassBank/MoNA、MetMiner KEGG gmx MS1/MS2）并写出
+  canonical `library-spectra.tsv`/`library-compounds.tsv`。R 端用 `attr()`
+  读取 S4 slot，不加载 metid namespace（避免 NFS 上包加载卡住）；KEGG gmx MS2
+  的 `mz` 是中性质量、源加合物已丢失，25,426 条谱全部标
+  `precursor_mz_type=missing`，不得把中性质量当前体。6 个新测试；全套
+  **56 Python tests pass**。已在旧库上跑通：HMDB 64,720 谱→4,050 compounds、
+  MassBank 89,826→17,943、MoNA 5,000→1,865、KEGG gmx MS2 25,426→628；
+  canonical 校验无 invalid。见 `docs/tidymass-library-adapter.md`。
 - 建议下一步：先给 `network-edges.csv` 增加 `core_reject_reason`；再把 MS2
   mirror 状态 join 到 107 条可比 legacy 边和 27 条 candidate 上，判断
   RT/correlation 阈值是否值得放宽；不要以复现 legacy 计数为目标。
+- 谱库：下一步 Rust `library.rs` 读取 canonical TSV + precursor/adduct 索引；
+  MS1 compound 表先做 join（InChIKey / formula+exact mass）或 exact-mass 搜索，
+  再做 annotation scoring/FDR。
 
 ## 2026-12-04 交接摘要（历史）
 

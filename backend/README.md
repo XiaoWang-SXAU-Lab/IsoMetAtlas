@@ -1,7 +1,10 @@
 # Go API / job orchestrator
 
-Status: **M3 MVP implemented** (job API, file-backed store, OpenMS and Rust
-process runners, cancellation, logs, artifacts).
+Status: **M3 orchestration implemented for local desktop deployments**
+(SQLite store, project/sample registry, mzML upload/register, full-run
+pipeline orchestration, OpenMS and Rust process runners, cancellation, logs,
+artifacts, retries and restart recovery). PostgreSQL/server deployment and
+authentication remain a later server milestone.
 
 The Go API invokes OpenMS and Rust as separate processes in isolated run
 directories, records the command, log, exit code and artifacts, and serves the
@@ -59,17 +62,111 @@ Environment equivalents: `ISOMETATLAS_ADDR`, `ISOMETATLAS_DATA_DIR`,
 ## API
 
 ```text
-GET  /api/health
-GET  /api/jobs
-POST /api/jobs
-GET  /api/jobs/{id}
-GET  /api/jobs/{id}/log
-POST /api/jobs/{id}/cancel
-GET  /api/jobs/{id}/artifacts
-GET  /api/jobs/{id}/tables
-GET  /api/jobs/{id}/table?path=...&offset=...&limit=...&filter_col=...&filter_value=...
-GET  /                     built Vue app (SPA fallback)
+GET    /api/health
+GET    /api/jobs?project_id=...&run_id=...
+POST   /api/jobs
+GET    /api/jobs/{id}
+GET    /api/jobs/{id}/log
+POST   /api/jobs/{id}/cancel
+POST   /api/jobs/{id}/retry
+GET    /api/jobs/{id}/artifacts
+GET    /api/jobs/{id}/tables
+GET    /api/jobs/{id}/table?path=...&offset=...&limit=...&filter_col=...&filter_value=...
+
+GET    /api/projects
+POST   /api/projects
+GET    /api/projects/{id}
+PATCH  /api/projects/{id}                       name/description/reference_sample
+GET    /api/projects/{id}/samples
+POST   /api/projects/{id}/samples               register existing local mzML path
+POST   /api/projects/{id}/samples/upload        multipart upload (file + metadata fields)
+GET    /api/projects/{id}/samples/{sampleId}
+DELETE /api/projects/{id}/samples/{sampleId}
+GET    /api/projects/{id}/runs
+POST   /api/projects/{id}/runs                  create and start a full-run pipeline
+GET    /api/runs?project_id=...
+GET    /api/runs/{id}
+POST   /api/runs/{id}/cancel
+POST   /api/runs/{id}/retry
+GET    /api/runs/{id}/jobs
+GET    /api/runs/{id}/results                   run summary artifacts for result browsers
+GET    /                                        built Vue app (SPA fallback)
 ```
+
+### Projects and samples
+
+`POST /api/projects` takes `{"name": "...", "description": "..."}`.
+`PATCH /api/projects/{id}` accepts any of `name`, `description` and
+`reference_sample` (a non-blank sample ID or normalized_id in the project).
+
+`POST /api/projects/{id}/samples` registers an existing local `.mzML` file:
+
+```json
+{
+  "sample_id": "QC_01",
+  "role": "qc",
+  "polarity": "neg",
+  "normalized_id": "QC_01",
+  "group": "QC",
+  "mzml_path": "/path/to/QC_01.mzML"
+}
+```
+
+`POST /api/projects/{id}/samples/upload` accepts the same metadata as multipart
+form fields plus a `file` part whose filename ends in `.mzML`. Fields may
+appear before or after the file part; query parameters are accepted as
+fallbacks. Both endpoints copy the input into the managed project directory
+(`<data-dir>/projects/<project-id>/mzml/<polarity>/<normalized_id>.mzML`),
+record size + SHA-256, and reject path escapes, duplicate sample IDs, duplicate
+`(polarity, normalized_id)` pairs and blank reference samples. `role` is one of
+`blank`, `qc`, `mock`, `label`, `standard`, `unknown`; default group is
+`Blank/QC/Mock/Label/Standard/Unknown`. Max upload size defaults to 2 GiB
+(`MaxUploadBytes` in `jobs.Config`).
+
+### Full run pipeline
+
+`POST /api/projects/{id}/runs` creates a run from the project samples and
+immediately starts it. Configuration (all fields optional; per-step parameter
+maps are forwarded to the corresponding job builders):
+
+```json
+{
+  "polarity": "both",
+  "reference_sample": "QC_01",
+  "image": "quay.io/biocontainers/openms:3.6.0--hc52dbad_0",
+  "workers": 4,
+  "threads": 2,
+  "feature_finder": {"noise_threshold_int": 500, "mass_error_ppm": 10, "chrom_fwhm": 5, "chrom_peak_snr": 3},
+  "association": {"mz_tol_ppm": 10, "rt_tol_seconds": 30, "parquet": true},
+  "isotope": {"min_enrichment": 1.5, "min_group_fraction": 0.2},
+  "mirror": {"min_cosine": 0.5},
+  "network": {"mz_tol_ppm": 5, "min_correlation": 0.75}
+}
+```
+
+The run writes an immutable directory
+`<data-dir>/projects/<project-id>/runs/<run-id>/` containing
+`dataset-manifest.json`, `features/`, `consensus/`, `associate/`,
+`isotope/<polarity>/`, `mirror/<polarity>/` and `network/<polarity>/`, and
+executes these steps as linked child jobs (`run_id`, `step` and `project_id`
+are recorded on each job):
+
+1. `openms_featurefinder` — FeatureFinderMetabo on selected samples;
+2. `openms_consensus` — FeatureLinkerUnlabeledKD + TextExporter per polarity
+   (non-blank samples only; blanks remain available for blank filtering but are
+   not consensus members);
+3. `associate_batch` — Rust scan-level MS1–MS2 assignment;
+4. `isotope_pairing`, `ms2_mirror`, `feature_network` per active polarity.
+
+The run `steps` array records each child job ID, status and error. A run needs
+at least two non-blank samples per active polarity. The chosen `reference_sample`
+is recorded in the run config/manifest; like the validated
+`scripts/openms_consensus.py` baseline, the current consensus path does not run
+a separate RT alignment step (FeatureLinkerUnlabeledKD's internal transform is
+used). `POST /api/runs/{id}/cancel` cancels the current step and marks remaining
+steps cancelled/skipped; `POST /api/runs/{id}/retry` creates a new run ID with
+the same config (fresh output directory); `POST /api/jobs/{id}/retry` retries a
+failed/cancelled standalone job (child jobs are retried via their run).
 
 ### Job: Rust association batch
 
@@ -189,16 +286,20 @@ job run directory; absolute paths and `..`/symlink escapes are rejected.
 
 ## Storage
 
-`--data-dir` currently contains:
+`--data-dir` contains:
 
 ```text
-jobs.json               job metadata (atomic JSON rewrite)
-jobs/<job-id>.log       command lines and stdout/stderr
+isometatlas.db                    SQLite metadata (jobs, projects, samples, runs; WAL)
+jobs/<job-id>.log                 command lines and stdout/stderr
+projects/<project-id>/mzml/...    managed mzML copies (uploads and registrations)
+projects/<project-id>/runs/...    immutable run directories and artifacts
+tmp/                              transient upload files (removed after ingest)
 ```
 
-The `Store` interface is deliberately small so a SQLite implementation can
-replace the JSON file without changing the HTTP API. PostgreSQL is for server
-deployments later.
+SQLite is the local desktop store and replaces the earlier `jobs.json` atomic
+rewrite. On API startup, any job or run left `queued`/`running` by a crash or
+restart is marked failed with an "interrupted by API restart" error, and both
+can be retried explicitly. PostgreSQL for server deployments is still later.
 
 ## Cancellation
 
@@ -210,7 +311,12 @@ that has already exited is ignored.
 
 ## Scope
 
-- `POST /api/jobs` validates paths and required parameters for local
-  single-user deployments.
-- Upload/registration, project/sample CRUD, SQLite/Postgres, retries and Parquet
-  browsing are later milestones.
+- The API is a local single-user service; `POST /api/jobs` validates paths and
+  required parameters, and projects/samples/runs are validated before any
+  output is written.
+- Implemented in M3: project/sample CRUD, mzML upload/register with SHA-256,
+  reference sample selection, full-run pipeline orchestration, per-step child
+  jobs/logs/artifacts/tables, cancellation, retries and restart recovery, SQLite
+  persistence.
+- Still later: PostgreSQL/server deployment, authentication/multi-tenancy,
+  Parquet/feature-table browsing and Vue upload/run screens (M4).

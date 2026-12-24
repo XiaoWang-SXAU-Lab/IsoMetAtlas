@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -25,6 +26,24 @@ func New(manager *jobs.Manager, webDir string) http.Handler {
 	mux.HandleFunc("GET /api/jobs/{id}", s.getJob)
 	mux.HandleFunc("GET /api/jobs/{id}/log", s.getLog)
 	mux.HandleFunc("POST /api/jobs/{id}/cancel", s.cancelJob)
+	mux.HandleFunc("POST /api/jobs/{id}/retry", s.retryJob)
+	mux.HandleFunc("GET /api/projects", s.listProjects)
+	mux.HandleFunc("POST /api/projects", s.createProject)
+	mux.HandleFunc("GET /api/projects/{id}", s.getProject)
+	mux.HandleFunc("PATCH /api/projects/{id}", s.updateProject)
+	mux.HandleFunc("GET /api/projects/{id}/samples", s.listSamples)
+	mux.HandleFunc("POST /api/projects/{id}/samples", s.registerSample)
+	mux.HandleFunc("POST /api/projects/{id}/samples/upload", s.uploadSample)
+	mux.HandleFunc("GET /api/projects/{id}/samples/{sampleId}", s.getSample)
+	mux.HandleFunc("DELETE /api/projects/{id}/samples/{sampleId}", s.deleteSample)
+	mux.HandleFunc("GET /api/projects/{id}/runs", s.listProjectRuns)
+	mux.HandleFunc("POST /api/projects/{id}/runs", s.createRun)
+	mux.HandleFunc("GET /api/runs", s.listRuns)
+	mux.HandleFunc("GET /api/runs/{id}", s.getRun)
+	mux.HandleFunc("POST /api/runs/{id}/cancel", s.cancelRun)
+	mux.HandleFunc("POST /api/runs/{id}/retry", s.retryRun)
+	mux.HandleFunc("GET /api/runs/{id}/jobs", s.runJobs)
+	mux.HandleFunc("GET /api/runs/{id}/results", s.runResults)
 	mux.HandleFunc("GET /api/jobs/{id}/artifacts", s.listArtifacts)
 	mux.HandleFunc("GET /api/jobs/{id}/tables", s.listTables)
 	mux.HandleFunc("GET /api/jobs/{id}/table", s.getTable)
@@ -41,7 +60,33 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"jobs": s.manager.List()})
+	projectID := strings.TrimSpace(r.URL.Query().Get("project_id"))
+	runID := strings.TrimSpace(r.URL.Query().Get("run_id"))
+	writeJSON(w, http.StatusOK, map[string]any{"jobs": s.manager.ListJobsFiltered(projectID, runID)})
+}
+
+func decodeBody(w http.ResponseWriter, r *http.Request, dst any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	dec := json.NewDecoder(r.Body)
+	dec.UseNumber()
+	if err := dec.Decode(dst); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return false
+	}
+	return true
+}
+
+func writeMappedError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, jobs.ErrNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, jobs.ErrConflict):
+		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, jobs.ErrInvalid):
+		writeError(w, http.StatusBadRequest, err.Error())
+	default:
+		writeError(w, http.StatusInternalServerError, err.Error())
+	}
 }
 
 func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
@@ -102,6 +147,15 @@ func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "cancellation requested"})
+}
+
+func (s *Server) retryJob(w http.ResponseWriter, r *http.Request) {
+	job, err := s.manager.RetryJob(r.PathValue("id"))
+	if err != nil {
+		writeMappedError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, job)
 }
 
 func (s *Server) listArtifacts(w http.ResponseWriter, r *http.Request) {
@@ -168,7 +222,7 @@ func cors(next http.Handler) http.Handler {
 		if origin == "http://localhost:5173" || origin == "http://127.0.0.1:5173" {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 		}
 		if r.Method == http.MethodOptions {

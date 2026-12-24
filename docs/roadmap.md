@@ -156,26 +156,43 @@ Acceptance criteria:
       (`docs/m2-batch-20261201.md`);
 - [ ] cross-tool comparison at the MS2-scan level (CD / tidymass), not raw
       "features with MS2" counts; harness implemented in
-      `scripts/compare_ms2_reference.py`, reference export pending;
+      `scripts/compare_ms2_reference.py`, reference export pending —
+      **optional validation, deferred 2026-12-24**: it is for descriptive
+      validation against legacy tooling, not a product feature, and legacy
+      counts are not a parity target; keep the harness for later review use;
 - [x] run against tuned feature tables, not only baseline;
 - [x] no MGF.
 
 ## M3 — Go API and job orchestration
 
-- [x] job model: job → status → command/log/artifact (project → run → step is
-      still a later refinement);
+- [x] job model: project → run → step → job status/command/log/artifact
+      (2026-12-24: full-run pipeline creates linked child jobs per step);
 - [x] invoke OpenMS container and Rust CLI with isolated run directories;
-- [ ] upload/register mzML, choose reference sample and parameters;
-- [x] status, logs, cancellation (retries still pending);
-- [ ] SQLite for desktop, PostgreSQL for server (MVP uses an atomic JSON store);
+- [x] upload/register mzML, choose reference sample and parameters
+      (2026-12-24: project/sample CRUD, multipart upload + path registration
+      with managed copies/SHA-256, reference sample validation, pipeline config);
+- [x] status, logs, cancellation, retries and restart recovery
+      (2026-12-24: failed/cancelled job/run retry; interrupted jobs/runs marked
+      failed with retry hint on API startup);
+- [x] SQLite for desktop (2026-12-24);
+- [ ] PostgreSQL for server deployments (server milestone; local SQLite store
+      covers desktop);
 - [x] static file serving for Vue;
-- [x] file-backed job store, process runners, artifact index.
+- [x] SQLite job store, process runners, artifact index.
 
 ## M4 — Vue application
 
 - [x] job dashboard: create Rust/OpenMS jobs, poll status, view logs/artifacts;
 - [x] CSV/TSV evidence table browser with paging and exact-value filters;
-- [ ] upload/register files and configure a full run;
+- [x] upload/register files and configure a full run (2026-12-24: `#/backend`
+      live projects view wired to the Go API — project/sample upload + path
+      register, reference sample, run parameters, start/poll/cancel/retry runs,
+      step jobs, logs, artifact/table lists);
+- [x] live-run result browser for run summaries and core evidence charts
+      (2026-12-24: `GET /api/runs/{id}/results` + `LiveRunResults.vue`; shows
+      consensus, MS2 assignment, isotope, mirror and network summaries);
+- [ ] live-run detail browsers for full assignment/network/annotation tables
+      (stored-evidence workbench views still read the legacy export only);
 - [ ] Parquet/feature-table browser (CSV/TSV evidence browsing is available);
 - [ ] MS1/MS2 assignment viewer with ambiguity flags;
 - [ ] feature-network and annotation views with ECharts.
@@ -198,6 +215,14 @@ Acceptance criteria:
       96.5% of legacy core edges are not comparable because an endpoint is
       unmatched or filtered; adduct relations transfer better than isotope,
       and threshold tuning alone cannot reproduce legacy counts;
+- [x] canonical spectral-library schema and source converters for HMDB,
+      GNPS, MassBank and MoNA (`docs/spectral-library-schema.md`, 2026-12-10);
+- [x] MS1-level compound metadata schema and converters for KNApSAcK,
+      KEGG COMPOUND and PlantCyc; RIKEN ReSpect/PMM via MassBank/MSP
+      (`docs/compound-library-schema.md`, 2026-12-10);
+- [x] tidymass/metid `databaseClass` adapter for reusing existing
+      HMDB/MassBank/MoNA/KEGG library objects
+      (`docs/tidymass-library-adapter.md`, 2026-12-10);
 - [ ] spectral library matching (HMDB/MassBank/MoNA/PlantCyc/KEGG) in Rust;
 - [x] fragment-specific ¹³C consistency checks as an opt-in
       `--fragment-shifts` mirror mode (full-dataset comparison still pending;

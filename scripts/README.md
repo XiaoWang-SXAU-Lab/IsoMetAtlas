@@ -32,6 +32,65 @@ The converter is a separate ProteoWizard `msconvert` container. Vendor DLLs
 stay outside the application. DIA modes such as Waters MSE/HDMSE/SONAR use
 vendor processing or DIA-specific tools.
 
+## Spectral library ingestion (annotation preparation)
+
+Public spectral libraries are normalized before any annotation work:
+
+```bash
+python3 -X utf8 scripts/spectral_library.py convert \
+  --source mona --input MoNA-export-All_Spectra.json \
+  --out-dir libraries/mona --source-version 2026-12 --license "per record"
+
+python3 -X utf8 scripts/spectral_library.py validate \
+  --input libraries/mona/library-spectra.tsv
+```
+
+Sources: `hmdb` (XML files or ZIP), `gnps` (MGF), `massbank` (text records or
+directory), `mona` (JSON/JSONL or MSP), `riken` (ReSpect MassBank records or
+PMM MSP), `msp` (generic). The canonical schema, per-source field mapping and
+known gaps are in `docs/spectral-library-schema.md`. This is a preparation
+layer; library search and annotation are not implemented yet.
+
+MS1-level compound resources use a separate table:
+
+```bash
+python3 -X utf8 scripts/compound_library.py convert \
+  --source knapsack --input Knapsack__V1_1.csv \
+  --out-dir libraries/knapsack --license "KNApSAcK terms"
+python3 -X utf8 scripts/compound_library.py convert \
+  --source kegg --input kegg-compound/ --out-dir libraries/kegg
+python3 -X utf8 scripts/compound_library.py convert \
+  --source plantcyc --input plantcyc_compounds.dat --out-dir libraries/plantcyc
+```
+
+`KNApSAcK`, `KEGG COMPOUND` and `PlantCyc` are compound metadata, not MS2
+spectra; see `docs/compound-library-schema.md`. Join them to spectral records
+by InChIKey or formula + exact mass, not by row order.
+
+### Reuse tidymass/metid libraries
+
+Existing tidymass `databaseClass` objects (for example
+`massdbbuildin/data/*.rda` or a MetMiner KEGG organism database) can be
+converted without re-downloading the public records:
+
+```bash
+python3 -X utf8 scripts/tidymass_adapter.py convert \
+  --input /path/to/mona_ms2.rda \
+  --out-dir libraries/mona-tidymass \
+  --license "MoNA record licences"
+
+python3 -X utf8 scripts/tidymass_adapter.py convert \
+  --input /path/to/massdbbuildin/data \
+  --out-dir libraries/tidymass-builtin
+```
+
+The R exporter reads `databaseClass` slots as attributes and does **not** load
+the metid namespace; R is only needed at preparation time. The adapter writes
+the same canonical `library-spectra.tsv` and `library-compounds.tsv` tables as
+the public converters. See `docs/tidymass-library-adapter.md` for the slot
+structure, intermediate files, `mz` neutral-mass contract and KEGG gmx
+missing-precursor limitation.
+
 ## M1 pilot
 
 ```bash

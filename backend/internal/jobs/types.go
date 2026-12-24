@@ -36,6 +36,11 @@ type Job struct {
 	Error      string         `json:"error,omitempty"`
 	Artifacts  []string       `json:"artifacts,omitempty"`
 	Notes      []string       `json:"notes,omitempty"`
+	ProjectID  string         `json:"project_id,omitempty"`
+	RunID      string         `json:"run_id,omitempty"`
+	Step       string         `json:"step,omitempty"`
+	Attempt    int            `json:"attempt,omitempty"`
+	RetryOf    string         `json:"retry_of,omitempty"`
 }
 
 type execResult struct {
