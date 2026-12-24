@@ -491,6 +491,7 @@ async function saveDecision(row, decision) {
     const target = rows.value.find((item) => item.candidate_key === row.candidate_key) || row
     applySavedReviewToRow(target, saved)
     exportResult.value = null
+    emit('updated')
   } catch (err) {
     saveError.value = String(err?.message || err)
   } finally {
@@ -535,6 +536,7 @@ async function applyBulkDecision(decision) {
     bulkNotice.value = `${result.updated} candidate${result.updated === 1 ? '' : 's'} marked ${decision}${note ? ` · note: ${note}` : ''}.`
     exportResult.value = null
     await loadReviews()
+    emit('updated')
   } catch (err) {
     saveError.value = String(err?.message || err)
   } finally {

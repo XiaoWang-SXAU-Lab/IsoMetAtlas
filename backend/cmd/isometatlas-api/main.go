@@ -32,6 +32,7 @@ func main() {
 	apiToken := flag.String("api-token", envOr("ISOMETATLAS_API_TOKEN", ""), "optional shared API token; empty disables auth (local/trusted networks)")
 	libraryDir := flag.String("library-dir", envOr("ISOMETATLAS_LIBRARY_DIR", ""), "directory containing canonical library subfolders (library-spectra.tsv/library-compounds.tsv)")
 	configsDir := flag.String("configs-dir", envOr("ISOMETATLAS_CONFIGS_DIR", ""), "directory containing relations/*.csv (auto-discovered from cwd/executable when empty)")
+	pathwayMap := flag.String("pathway-map", envOr("ISOMETATLAS_PATHWAY_MAP", ""), "optional pathway map TSV for post-annotation ORA (auto-discovered under --library-dir/pathways when empty)")
 	webDir := flag.String("web-dir", envOr("ISOMETATLAS_WEB_DIR", filepath.Join(buildRoot, "web-dist")), "built Vue directory")
 	maxJobs := flag.Int("max-jobs", 2, "maximum concurrently executing jobs")
 	flag.Parse()
@@ -44,6 +45,7 @@ func main() {
 		OpenMSRoot:        *openmsRoot,
 		LibraryDir:        *libraryDir,
 		ConfigsDir:        *configsDir,
+		PathwayMapPath:    *pathwayMap,
 		MaxConcurrentJobs: *maxJobs,
 	})
 	if err != nil {

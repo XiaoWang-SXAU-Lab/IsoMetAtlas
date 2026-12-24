@@ -273,6 +273,19 @@ Acceptance criteria:
       component graph + filtered/paginated edge table; `LiveAnnotationView.vue`
       and `LiveNetworkView.vue`; real-run browser QA; `docs/live-step-views-20261224.md`).
 
+## P3 — Functional context & performance
+
+- [x] live pathway over-representation panel (2026-12-25:
+      `GET /api/runs/{id}/pathway?polarity=` over curated accepted annotations
+      with user-supplied KEGG-gmx pathway map, hypergeometric upper-tail + BH
+      FDR, foreground/enrichment/top_pathway/boundaries; `LivePathwayPanel.vue`
+      integrated in Workbench Step 7 with top-pathway chart, foreground list,
+      search/FDR filter and pagination; map auto-discovery/`--pathway-map`
+      env passthrough to deploy/desktop; Go unit/API tests + 1440/390 px real
+      QA; `docs/pathway-enrichment-20261225.md`); pathway map not bundled
+      (KEGG licensing);
+- [ ] optional performance profiling / further cross-run pathway views.
+
 ## M5 — Networks and annotation
 
 - [x] isotope-chain recognition, C12/C13 candidate pairing and MS2 mirror

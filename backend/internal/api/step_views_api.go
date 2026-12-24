@@ -148,3 +148,12 @@ func (s *Server) runFeatureDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, data)
 }
+
+func (s *Server) runPathway(w http.ResponseWriter, r *http.Request) {
+	data, err := s.manager.GetRunPathway(r.PathValue("id"), r.URL.Query().Get("polarity"))
+	if err != nil {
+		writeMappedError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, data)
+}

@@ -27,6 +27,9 @@ set -- "$API" \
 if [ -n "${ISOMETATLAS_API_TOKEN:-}" ]; then
   set -- "$@" --api-token "$ISOMETATLAS_API_TOKEN"
 fi
+if [ -n "${ISOMETATLAS_PATHWAY_MAP:-}" ]; then
+  set -- "$@" --pathway-map "$ISOMETATLAS_PATHWAY_MAP"
+fi
 "$@" >"$LOG_PATH" 2>&1 &
 API_PID=$!
 

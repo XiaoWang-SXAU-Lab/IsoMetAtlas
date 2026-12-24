@@ -28,6 +28,7 @@ services:
       ISOMETATLAS_DATA_DIR: /data
       ISOMETATLAS_DATABASE_URL: ${ISOMETATLAS_DATABASE_URL:-postgres://isometatlas:isometatlas@db:5432/isometatlas?sslmode=disable}
       ISOMETATLAS_API_TOKEN: ${ISOMETATLAS_API_TOKEN:-}
+      ISOMETATLAS_PATHWAY_MAP: ${ISOMETATLAS_PATHWAY_MAP:-}
     volumes:
       - isometatlas-data:/data
       - ${ISOMETATLAS_OPENMS_ROOT:-./openms}:/opt/openms:ro

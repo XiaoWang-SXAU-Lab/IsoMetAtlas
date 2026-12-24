@@ -21,6 +21,7 @@ type Config struct {
 	OpenMSRoot        string
 	LibraryDir        string
 	ConfigsDir        string
+	PathwayMapPath    string
 	MaxConcurrentJobs int
 	MaxUploadBytes    int64
 }
@@ -54,6 +55,9 @@ func NewManager(cfg Config) (*Manager, error) {
 		cfg.MaxUploadBytes = 2 << 30
 	}
 	cfg.ConfigsDir = discoverConfigsDir(cfg.ConfigsDir)
+	if strings.TrimSpace(cfg.PathwayMapPath) == "" {
+		cfg.PathwayMapPath = discoverPathwayMap(cfg.LibraryDir)
+	}
 	var store *Store
 	var err error
 	if strings.TrimSpace(cfg.DatabaseURL) != "" {

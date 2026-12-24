@@ -391,8 +391,16 @@ the existing job builders and immutable RunDir artifacts.
   `deploy/Dockerfile` copies `configs/` to `/app/configs`.
 - `/api/libraries` catalog entries include `spectra_count` and
   `compounds_count` data-row counts so clients can skip header-only spectra.
-- Full details/verification: `docs/workflow-gated-20261224.md` and
-  `docs/live-workbench-20261224.md`.
+- `GET /api/runs/{id}/pathway?polarity=` computes post-annotation pathway ORA
+  (hypergeometric upper-tail + BH FDR) over curated **accepted** candidates
+  mapped to a user-supplied KEGG-gmx pathway TSV
+  (`pathway_id,pathway_name,compound_id,compound_name`). Map path:
+  `--pathway-map` / `ISOMETATLAS_PATHWAY_MAP`, or auto-discovered at
+  `<library-dir>/pathways/kegg-gmx-pathway-compound-map.tsv` (map not
+  bundled for licensing). Response includes foreground, enrichment, summary,
+  map provenance and boundaries; no library job/map → 200 `available:false`.
+- Full details/verification: `docs/workflow-gated-20261224.md`,
+  `docs/live-workbench-20261224.md`, `docs/pathway-enrichment-20261225.md`.
 
 ## Live annotation and network step views
 

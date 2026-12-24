@@ -22,6 +22,7 @@ import LivePairingView from '../backend/LivePairingView.vue'
 import LiveAnnotationView from '../backend/LiveAnnotationView.vue'
 import FeatureExplorer from '../backend/FeatureExplorer.vue'
 import LiveLibraryReview from '../backend/LiveLibraryReview.vue'
+import LivePathwayPanel from './LivePathwayPanel.vue'
 import LiveLibraryRelease from '../backend/LiveLibraryRelease.vue'
 
 const STEP_META = [
@@ -70,6 +71,7 @@ const error = ref('')
 const notice = ref('')
 const actor = ref('local')
 const reviewNote = ref('')
+const pathwayRefreshKey = ref(0)
 
 const libraries = ref([])
 const rtReleases = ref([])
@@ -111,6 +113,11 @@ const focusedMeta = computed(() => STEP_META.find((meta) => meta.key === focused
 const isRunning = computed(() => Boolean(workflow.value?.steps?.some((step) => step.state === 'running')))
 const isComputeStep = computed(() => focusedStepKey.value !== 'design')
 const focusedLocked = computed(() => Boolean(focusedStep.value?.locked))
+async function onCurationUpdated() {
+  pathwayRefreshKey.value++
+  await refreshRunArtifacts()
+}
+
 const canRunStep = computed(() => {
   if (!selectedRunId.value || !focusedStep.value || actionBusy.value) return false
   if (focusedLocked.value || isRunning.value || isComputeStep.value === false) return false
@@ -1263,7 +1270,8 @@ watch(actor, (value) => writeStorage('isometatlas.workbench.actor', value))
                   <template v-if="annotationReady && workflowRun">
                     <div class="embedded-view">
                       <LiveAnnotationView :key="liveKey('annotation_release')" :run="workflowRun" />
-                      <LiveLibraryReview :key="liveKey('annotation_release')" :run="workflowRun" @updated="refreshRunArtifacts" />
+                      <LiveLibraryReview :key="liveKey('annotation_release')" :run="workflowRun" @updated="onCurationUpdated" />
+                      <LivePathwayPanel :run="workflowRun" :refresh-key="pathwayRefreshKey" />
                       <LiveLibraryRelease :key="`releases-${workflow.run_id}-${workflow.revision}`" />
                     </div>
                   </template>

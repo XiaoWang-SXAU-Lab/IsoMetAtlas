@@ -52,8 +52,10 @@ UI; the old precomputed reference workspace (`#/step/:id`) is explicitly marked
     6. `LiveNetworkView.vue` — network cards, charts, component graph, node
        details and filtered/paged edge table.
     7. `LiveAnnotationView.vue` + `LiveLibraryReview.vue` +
-       `LiveLibraryRelease.vue` — library candidates, MS2 mirror evidence,
-       curation/release (published after `library_match` has run).
+       `LivePathwayPanel.vue` + `LiveLibraryRelease.vue` — library candidates,
+       MS2 mirror evidence, curation, post-annotation pathway ORA (optional
+       user-supplied map; see `docs/pathway-enrichment-20261225.md`) and
+       release (published after `library_match` has run).
   - Human review bar: reviewer note + **Approve & continue** (or **Approve &
     finish analysis**) / **Request revision** (note required).
   - Step header actions: **Review pack** download link

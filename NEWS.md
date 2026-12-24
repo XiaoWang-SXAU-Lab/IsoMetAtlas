@@ -6,6 +6,19 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
 
 ### Added
 
+- **Live pathway over-representation panel (P3)** (2026-12-25):
+  `GET /api/runs/{id}/pathway?polarity=` computes hypergeometric ORA with BH
+  FDR over curated **accepted** candidates mapped through a user-supplied
+  KEGG-gmx pathway map (`--pathway-map` / `ISOMETATLAS_PATHWAY_MAP`, or
+  auto-discovered under `--library-dir/pathways/`), resolving spectrum
+  candidates via library compound metadata and compound candidates via
+  `kegg_id`; returns foreground KEGG IDs, all tested pathways, p-values/FDR,
+  hit compounds, map provenance and explicit boundaries. New
+  `LivePathwayPanel.vue` in Step 7 shows summary cards, top-pathway
+  `-log10(FDR)` chart, foreground list and searchable/FDR-filterable paginated
+  table; refreshes after single/bulk curation. Go unit/API tests + real
+  1440/390 px browser QA (`docs/pathway-enrichment-20261225.md`). Pathway map
+  is not bundled (KEGG licensing); deploy/desktop env pass-through added.
 - **Optional API token authentication** (2026-12-25): `--api-token` /
   `ISOMETATLAS_API_TOKEN` enables auth on `/api/*` except `/api/health` and
   `/api/auth/*`: `Authorization: Bearer <token>` or HttpOnly

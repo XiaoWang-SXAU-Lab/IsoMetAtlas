@@ -107,6 +107,8 @@ export const api = {
     request(`/api/runs/${encodeURIComponent(id)}/annotation/candidate${queryString(params)}`),
   getRunNetwork: (id, params) =>
     request(`/api/runs/${encodeURIComponent(id)}/network${queryString(params)}`),
+  getRunPathway: (id, params) =>
+    request(`/api/runs/${encodeURIComponent(id)}/pathway${queryString(params)}`),
   getRunQC: (id) => request(`/api/runs/${encodeURIComponent(id)}/qc`),
   getQcFilterPreview: (id, params) =>
     request(`/api/runs/${encodeURIComponent(id)}/qc/filter-preview${queryString(params)}`),

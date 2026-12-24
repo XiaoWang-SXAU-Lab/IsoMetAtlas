@@ -1,5 +1,84 @@
 # 开发交接 · 2026-12-02
 
+## 2026-12-25 P3：Live pathway over-representation（annotation 后功能层）
+
+- 先同步状态：接手时发现另一会话已把 7 个本地提交（Feature Explorer、QC
+  filter presets + pairing、review pack、project/run deletion、bulk review +
+  macOS app/DMG、API token auth、移除 GWAS Studio 引用）做完；全部通过
+  `go test`，已推送远端（`e284ab6..f1673c8`）。
+- 本轮新增 P3：post-annotation、只读 pathway ORA，不改 7 步 gated workflow。
+- 后端（`backend/internal/jobs/pathway.go` + `pathway_test.go`）：
+  - `GET /api/runs/{id}/pathway?polarity=`（`step_views_api.go` + `server.go`）：
+    - 输入 = 最新 succeeded `library_match` job 对应候选 + 该 run/polarity
+      `library_reviews` 中 `decision=accepted` 的条目；pending/rejected/deferred
+      不进 foreground。
+    - compound 候选取 `library-compounds-candidates.csv` 的 `kegg_id`（fallback
+      library compound metadata）；spectrum 候选取 `library_compound_id`，从 job
+      request `spectra` 同目录 `library-compounds.tsv` 的 metadata 映射 kegg_id；
+      接受条目按 `C\d{5}` 规范化并去重；无 KEGG/不在 map background 的接受条目计数
+      + warning（unmapped）。
+    - pathway map TSV 列 `pathway_id,pathway_name,compound_id,compound_name`；
+      background=map 全部唯一化合物；每条 pathway 做 hypergeometric upper-tail
+      （log-gamma + log-sum-exp 稳定实现），对全部 tested pathways 做 BH FDR；
+      expected = n*K/N, fold = k/expected；按 p asc、hits desc、id 排序；
+      FDR<0.05 为 significant。返回 `available,map,source,summary,foreground,
+      enrichment,top_pathway,warnings,boundaries,message`；未知 run 404；无 job/
+      无 map 返回 200 `available:false+reason`；both polarity run 需指定 polarity。
+    - 配置：`Config.PathwayMapPath`、CLI `--pathway-map` / env
+      `ISOMETATLAS_PATHWAY_MAP`；为空时按 `--library-dir/pathways/
+      kegg-gmx-pathway-compound-map.tsv`、`--library-dir/kegg-gmx-pathway-compound-map.tsv`、
+      `--library-dir/pathway-map.tsv` 自动探测。**KEGG-gmx 映射不打包进 repo**
+      （KEGG academic license）；本机 cache 从旧 handoff
+      `03_Analysis_Artifacts/libraries/MetMiner-KEGG-gmx-ms1-001/
+      kegg_gmx_pathway_compound_map.tsv` 复制到
+      `~/Library/Caches/IsoMetAtlas/libraries/pathways/kegg-gmx-pathway-compound-map.tsv`
+      （106 pathways / 1308 compounds，约 11 MB）。部署/桌面：`deploy/entrypoint.sh`、
+      `deploy/docker-compose.yml` env、`packaging/macos/launcher.sh` 在 env 非空时
+      透传 `--pathway-map`。
+- 前端：
+  - 新 `web/src/workbench/LivePathwayPanel.vue`，嵌入 LiveWorkbench Step7
+    `LiveLibraryReview` 与 `LiveLibraryRelease` 之间：
+    卡片（accepted/mapped、unique KEGG、background 1308/106、significant/tested）、
+    Top10 `-log10(FDR)` ECharts 横条（显著橙色）、foreground 化合物列表、可搜索/
+    FDR-only/分页 20 的 pathway 表（hits/pathway size、expected、fold、p、FDR、
+    hit compounds）、boundaries/details；空/不可用态解释缺 job 或缺 map；双极性
+    run 有 polarity 选择；Refresh ORA。
+  - `api.js` 加 `getRunPathway`；`LiveWorkbench.vue` 导入 panel、`pathwayRefreshKey`
+    + `onCurationUpdated()`（review `updated` 时 bump key 并刷新 run artifacts）；
+    `LiveLibraryReview.vue` 单条 accept/reject/defer 与 bulk 成功后也 `emit('updated')`
+    （之前只在开始/重试 job 时发），所以 curation 操作会自动刷新 pathway。
+  - ChartCard 使用 `chart-aria-label` prop。
+- 验证：
+  - Go：`go test ./...` 通过（新增 hypergeom/BH 数值、spectrum metadata 映射、
+    compound 映射、unmapped、不可用状态、API 404）；`go vet ./...`。
+  - Web：`bash web/build.sh` 26 tests pass；dev + release build + release
+    isolation 扫描通过。
+  - 真实 legacy run `run-20261224-073708-e5e`（MoNA+KEGG-gmx 旧输出）：用 bulk API
+    accepted 8 个 diterpenoid 通路相关化合物 → 8 unique KEGG、106 tested、
+    1 significant：Diterpenoid biosynthesis p 5.06e-14 / FDR 5.36e-12；QA 后已删
+    这 8 条 reviews（保留 legacy run 原样）。
+  - 真实 gated QA run `run-20261224-162003-82d`（native OpenMS 3.6.0，API 逐步
+    run/approve 到 Step7 review_required，MoNA annotation）：bulk accepted 2 个
+    共享 KEGG（C00026/C00042）→ 2 unique、106 tested、12 significant，top
+    Citrate cycle p 1.79e-4 / FDR 7.69e-3。Playwright 1440：panel cards、20 行/
+    页、chart canvas、2 foreground rows、search `gmx00904`→1 行、FDR-only→12行、
+    Refresh 恢复 20 行，0 console/page error；390：`scrollWidth=clientWidth=390`，
+    panel 362px，表 wrapper 308/760 内部滚动，canvas 存在，0 error。截图/脚本：
+    `qa-tools/shots-redesign/pathway-{panel-1440,panel-mobile-390,workbench-1440}.png`、
+    `qa-tools/pathway-ui.mjs`、`pathway-ui.out`。
+    QA gated run 已用 `DELETE /api/runs/{id}` 删除；store 清回 0 workflow runs /
+    0 reviews / 0 releases；旧 demo 项目未变。
+  - 运行状态：最新 API binary 在 `127.0.0.1:8080`（自动发现 cache pathway map），
+    preview 4173 服务 dev web-dist；Build root 同前。
+- 文档：新增 `docs/pathway-enrichment-20261225.md`；更新 NEWS/roadmap/
+  backend+web README/live-workbench doc。
+- 剩余边界（未做，按优先级）：独立外部 benchmark 的 calibrated FDR/RT +
+  multi-project validation（需要外部数据）；Docker Compose/PostgreSQL 全栈
+  build/up 实跑（当前环境无 compose plugin/registry）；Developer ID 签名/公证
+  (需 Apple 证书) 与 Windows 打包（需 Windows）；AI 摘要政策（只保留确定性
+  summary，未引入生成式内容）；可选 pathway per-pathway detail/cross-run views。
+  pathway map 需用户自备（KEGG 许可）。
+
 ## 2026-12-25 可选 API token 认证（单共享密钥，非多租户）
 
 - 后端 `backend/internal/api/auth.go` + `server.go`：

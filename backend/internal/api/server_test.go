@@ -73,3 +73,16 @@ func TestListJobs(t *testing.T) {
 		t.Fatalf("status = %d", resp.StatusCode)
 	}
 }
+
+func TestPathwayUnknownRun(t *testing.T) {
+	ts := testServer(t)
+	defer ts.Close()
+	resp, err := http.Get(ts.URL + "/api/runs/nope/pathway?polarity=neg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", resp.StatusCode)
+	}
+}
