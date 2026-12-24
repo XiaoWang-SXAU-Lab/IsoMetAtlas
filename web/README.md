@@ -212,6 +212,10 @@ workbench topbar and directly at `#/backend` (aliases `#/live`, `#/projects`).
   pair-status / mirror-status filters, reset, 50-row pagination and a table
   with cosine/matched fraction/shift/sample-scan/flags. Supported mirror rows
   sort first; missing mirror artifacts show a warning instead of fake zeros.
+- **bulk curation actions** (`LiveLibraryReview.vue`): row + page checkboxes
+  and a bulk bar (select page, shared note, accept/reject/defer selected,
+  clear) call `POST /api/runs/{id}/curation/bulk` and update row states/counts
+  in place. Rows clear on page/filter/type changes.
 - **delete controls**: sidebar **Delete analysis** (selected gated run;
   disabled while a step is running) and **Delete project** links require
   confirmation, call `DELETE /api/runs/{id}` / `DELETE /api/projects/{id}`,

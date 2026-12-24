@@ -694,6 +694,55 @@ func (s *Store) SaveLibraryReview(r *LibraryReview) error {
 	return nil
 }
 
+// SaveLibraryReviews upserts a batch of curation decisions in one transaction.
+func (s *Store) SaveLibraryReviews(reviews []*LibraryReview) error {
+	if len(reviews) == 0 {
+		return nil
+	}
+	for _, review := range reviews {
+		if review == nil || review.RunID == "" || review.Polarity == "" || review.CandidateKey == "" {
+			return fmt.Errorf("run_id, polarity and candidate_key are required")
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin review batch: %w", err)
+	}
+	query := `
+		INSERT INTO library_reviews (
+			run_id, polarity, candidate_key, candidate_type, feature_index,
+			library_spectrum_id, compound_id, adduct, compound_name,
+			decision, note, reviewer, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(run_id, polarity, candidate_key) DO UPDATE SET
+			candidate_type = excluded.candidate_type,
+			feature_index = excluded.feature_index,
+			library_spectrum_id = excluded.library_spectrum_id,
+			compound_id = excluded.compound_id,
+			adduct = excluded.adduct,
+			compound_name = excluded.compound_name,
+			decision = excluded.decision,
+			note = excluded.note,
+			reviewer = excluded.reviewer,
+			updated_at = excluded.updated_at`
+	for _, r := range reviews {
+		if _, err := tx.Exec(s.q(query),
+			r.RunID, r.Polarity, r.CandidateKey, r.CandidateType, r.FeatureIndex,
+			r.LibrarySpectrumID, r.CompoundID, r.Adduct, r.CompoundName,
+			r.Decision, r.Note, r.Reviewer, r.UpdatedAt,
+		); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("save library review batch: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit library review batch: %w", err)
+	}
+	return nil
+}
+
 const reviewColumns = `run_id, polarity, candidate_key, candidate_type, feature_index,
 	library_spectrum_id, compound_id, adduct, compound_name,
 	decision, note, reviewer, updated_at`

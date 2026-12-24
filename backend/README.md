@@ -433,6 +433,10 @@ the existing job builders and immutable RunDir artifacts.
   `library-match-summary.json` (schema 1.2 with TDC q-values and RT status).
 - `GET /api/libraries` returns configured library folders from
   `--library-dir`.
+- **library curation**: `POST /api/runs/{id}/curation/bulk` upserts 1..500
+  reviews for one polarity/candidate_type/decision with shared note/reviewer in
+  one transaction; duplicate candidate keys and invalid items are rejected
+  before any write (`docs/bulk-review-20261224.md`).
 - `GET /api/runs/{id}/library-candidates` serves the latest succeeded library
   job's candidates with `polarity`, `type=spectrum|compound`, `status`,
   `decision`, `q`, `offset`, `limit` (max 200) filters plus decision/status

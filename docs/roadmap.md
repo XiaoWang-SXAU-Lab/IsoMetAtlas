@@ -246,6 +246,18 @@ Acceptance criteria:
       Live Workbench **Delete analysis** / **Delete project** links with
       confirm dialogs and selection fallback; Go unit/API tests + 1440/390 px
       browser QA (`docs/project-run-deletion-20261224.md`);
+- [x] bulk curation UX (P2, 2026-12-24): `POST /api/runs/{id}/curation/bulk`
+      (1..500 items, one polarity/type/decision/note/reviewer, validation,
+      transactional batch upsert) + `LiveLibraryReview.vue` row/page checkboxes
+      and bulk accept/reject/defer bar; Go/API tests + real 1440/390 px UI QA
+      (`docs/bulk-review-20261224.md`);
+- [x] macOS .app + DMG packaging script (P2, 2026-12-24):
+      `packaging/macos/build_app.sh` + `launcher.sh` (app with API/engine/
+      release web/native OpenMS/configs/licenses/icon, ad-hoc codesign, DMG,
+      native launcher with empty default data dir/libraries); verified app
+      327 MB, DMG 120 MB, `hdiutil verify`, headless launch/health/clean stop
+      (`docs/desktop-packaging-20261224.md`); Developer ID signing/notarization
+      still required for public distribution;
 - [x] live feature-network and annotation step views with ECharts
       (2026-12-24: `GET /api/runs/{id}/annotation`,
       `GET /api/runs/{id}/annotation/candidate` with real mzML MS2 mirror
@@ -301,8 +313,10 @@ Acceptance criteria:
       merged 33-column release entries + RT model TSV + SHA-256 manifest,
       `LiveLibraryRelease.vue`; real-run QA and real RT-model application;
       `docs/library-matching-20261224.md`);
-- [ ] calibrated FDR / RT models against an independent benchmark, bulk
-      review UX and multi-project validation.
+- [x] bulk review UX (2026-12-24: bulk curation endpoint + checkbox/select-page
+      UI; `docs/bulk-review-20261224.md`);
+- [ ] calibrated FDR / RT models against an independent benchmark and
+      multi-project validation.
 
 ## M6 — Validation and packaging
 
@@ -314,7 +328,18 @@ Acceptance criteria:
 - [x] server Docker Compose basics (`deploy/Dockerfile`, `deploy/docker-compose.yml`
       for PostgreSQL + API + Rust engine + built Vue; native OpenMS root
       mounted at `/opt/openms`);
-- [ ] desktop installers.
+- [x] PostgreSQL 16 runtime store verified with local API binary against a real
+      container (project CRUD + 9-table auto-migration;
+      `docs/postgres-runtime-qa-20261224.md`); full `docker compose up --build`
+      still NOT VERIFIED here (no Compose plugin; Docker Hub base-image pulls
+      timed out) — [ ] verify compose stack on a host with Compose plugin +
+      registry access;
+- [x] macOS .app + DMG packaging script (`packaging/macos/build_app.sh`,
+      `launcher.sh`; copies native OpenMS, release web bundle, binaries,
+      configs, licenses; ad-hoc signed; headless launch verified 2026-12-24:
+      `docs/desktop-packaging-20261224.md`);
+- [ ] Developer ID signed/notarized public desktop installer (and Windows
+      packaging).
 
 ## Explicitly deferred
 

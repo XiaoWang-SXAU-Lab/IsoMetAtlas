@@ -67,6 +67,7 @@ func New(manager *jobs.Manager, webDir string) http.Handler {
 	mux.HandleFunc("GET /api/runs/{id}/library-candidates", s.listLibraryCandidates)
 	mux.HandleFunc("GET /api/runs/{id}/curation", s.listLibraryReviews)
 	mux.HandleFunc("PUT /api/runs/{id}/curation", s.saveLibraryReview)
+	mux.HandleFunc("POST /api/runs/{id}/curation/bulk", s.bulkSaveLibraryReview)
 	mux.HandleFunc("POST /api/runs/{id}/library-export", s.exportLibrary)
 	mux.HandleFunc("GET /api/runs/{id}/library-export/{exportId}/download", s.downloadLibraryExport)
 	mux.HandleFunc("GET /api/library-releases", s.listLibraryReleases)

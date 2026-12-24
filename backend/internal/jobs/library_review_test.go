@@ -188,6 +188,96 @@ func TestSaveLibraryReviewValidation(t *testing.T) {
 	}
 }
 
+func TestBulkSaveLibraryReviews(t *testing.T) {
+	manager, runID, _ := seedLibraryCurationRun(t)
+	result, err := manager.BulkSaveLibraryReviews(runID, LibraryBulkReviewInput{
+		Polarity: "neg", CandidateType: "spectrum", Decision: "rejected",
+		Note: "bulk rejected", Reviewer: "bulk-qa",
+		Items: []LibraryBulkReviewItem{
+			{FeatureIndex: 45, LibrarySpectrumID: "mona:spec1", CompoundName: "Acetylenedicarboxylic acid"},
+			{FeatureIndex: 82, LibrarySpectrumID: "mona:spec2", CompoundName: "Deoxyglucose"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result["updated"] != 2 || result["polarity"] != "neg" || result["candidate_type"] != "spectrum" || result["decision"] != "rejected" {
+		t.Fatalf("unexpected bulk result: %+v", result)
+	}
+	reviews := manager.store.ListLibraryReviews(runID, "neg")
+	if len(reviews) != 2 {
+		t.Fatalf("expected 2 stored reviews, got %d", len(reviews))
+	}
+	for _, review := range reviews {
+		if review.Decision != "rejected" || review.Note != "bulk rejected" || review.Reviewer != "bulk-qa" {
+			t.Fatalf("unexpected bulk review: %+v", review)
+		}
+	}
+	// Upsert the same keys with a new decision, then add a compound row.
+	result, err = manager.BulkSaveLibraryReviews(runID, LibraryBulkReviewInput{
+		Polarity: "neg", CandidateType: "spectrum", Decision: "accepted", Reviewer: "bulk-qa",
+		Items: []LibraryBulkReviewItem{
+			{FeatureIndex: 45, LibrarySpectrumID: "mona:spec1"},
+			{FeatureIndex: 82, LibrarySpectrumID: "mona:spec2"},
+		},
+	})
+	if err != nil || result["updated"] != 2 {
+		t.Fatalf("bulk upsert failed: %v %+v", err, result)
+	}
+	for _, review := range manager.store.ListLibraryReviews(runID, "neg") {
+		if review.Decision != "accepted" {
+			t.Fatalf("expected accepted after upsert: %+v", review)
+		}
+	}
+	compoundResult, err := manager.BulkSaveLibraryReviews(runID, LibraryBulkReviewInput{
+		Polarity: "neg", CandidateType: "compound", Decision: "deferred", Note: "check adduct", Reviewer: "bulk-qa",
+		Items: []LibraryBulkReviewItem{
+			{FeatureIndex: 1, CompoundID: "hmdb:HMDB001", Adduct: "[M+FA-H]-", CompoundName: "5-Hydroxy-L-tryptophan"},
+		},
+	})
+	if err != nil || compoundResult["updated"] != 1 {
+		t.Fatalf("compound bulk failed: %v %+v", err, compoundResult)
+	}
+	if reviews := manager.store.ListLibraryReviews(runID, "neg"); len(reviews) != 3 {
+		t.Fatalf("expected 3 reviews after compound bulk, got %d", len(reviews))
+	}
+	// Validation errors must not persist any row.
+	if _, err := manager.BulkSaveLibraryReviews(runID, LibraryBulkReviewInput{
+		Polarity: "neg", CandidateType: "spectrum", Decision: "accepted",
+	}); err == nil {
+		t.Fatal("expected empty items error")
+	}
+	if _, err := manager.BulkSaveLibraryReviews(runID, LibraryBulkReviewInput{
+		Polarity: "neg", CandidateType: "spectrum", Decision: "maybe",
+		Items: []LibraryBulkReviewItem{{FeatureIndex: 90, LibrarySpectrumID: "mona:spec3"}},
+	}); err == nil {
+		t.Fatal("expected invalid decision error")
+	}
+	if _, err := manager.BulkSaveLibraryReviews(runID, LibraryBulkReviewInput{
+		Polarity: "neg", CandidateType: "spectrum", Decision: "accepted",
+		Items: []LibraryBulkReviewItem{
+			{FeatureIndex: 90, LibrarySpectrumID: "mona:spec3"},
+			{FeatureIndex: 90, LibrarySpectrumID: "mona:spec3"},
+		},
+	}); err == nil {
+		t.Fatal("expected duplicate candidate error")
+	}
+	if _, err := manager.BulkSaveLibraryReviews(runID, LibraryBulkReviewInput{
+		Polarity: "neg", CandidateType: "spectrum", Decision: "accepted",
+		Items: []LibraryBulkReviewItem{{FeatureIndex: 90}, {FeatureIndex: 45, LibrarySpectrumID: "mona:spec1"}},
+	}); err == nil {
+		t.Fatal("expected missing spectrum id error")
+	}
+	if reviews := manager.store.ListLibraryReviews(runID, "neg"); len(reviews) != 3 {
+		t.Fatalf("invalid bulk calls must not persist rows, got %d", len(reviews))
+	}
+	if _, err := manager.BulkSaveLibraryReviews("run-missing", LibraryBulkReviewInput{
+		Polarity: "neg", Decision: "accepted", Items: []LibraryBulkReviewItem{{FeatureIndex: 1, LibrarySpectrumID: "x"}},
+	}); err == nil {
+		t.Fatal("expected not found run error")
+	}
+}
+
 func TestExportRunLibrary(t *testing.T) {
 	manager, runID, _ := seedLibraryCurationRun(t)
 	if _, err := manager.ExportRunLibrary(runID, "neg"); err == nil {

@@ -75,6 +75,11 @@ const noteDrafts = reactive({})
 const savingKey = ref('')
 const saveError = ref('')
 
+const selectedKeys = ref(new Set())
+const bulkNote = ref('')
+const bulkBusy = ref('')
+const bulkNotice = ref('')
+
 const exporting = ref(false)
 const exportResult = ref(null)
 const exportError = ref('')
@@ -126,6 +131,11 @@ const latestTerminalFailure = computed(
 
 const total = computed(() => candidates.value?.total || 0)
 const rows = computed(() => candidates.value?.rows || [])
+const selectedRows = computed(() => rows.value.filter((row) => selectedKeys.value.has(row.candidate_key)))
+const selectedCount = computed(() => selectedRows.value.length)
+const allPageSelected = computed(
+  () => rows.value.length > 0 && selectedRows.value.length === rows.value.length,
+)
 const hasPrev = computed(() => offset.value > 0)
 const hasNext = computed(() => offset.value + rows.value.length < total.value)
 const decisionCounts = computed(
@@ -411,6 +421,54 @@ function setNote(row, value) {
   noteDrafts[row.candidate_key] = value
 }
 
+function clearSelection() {
+  selectedKeys.value = new Set()
+  bulkNote.value = ''
+  bulkNotice.value = ''
+}
+
+function isSelected(row) {
+  return selectedKeys.value.has(row.candidate_key)
+}
+
+function toggleRow(row) {
+  const next = new Set(selectedKeys.value)
+  if (next.has(row.candidate_key)) next.delete(row.candidate_key)
+  else next.add(row.candidate_key)
+  selectedKeys.value = next
+}
+
+function toggleAllPage() {
+  const next = new Set(selectedKeys.value)
+  if (allPageSelected.value) {
+    for (const row of rows.value) next.delete(row.candidate_key)
+  } else {
+    for (const row of rows.value) next.add(row.candidate_key)
+  }
+  selectedKeys.value = next
+}
+
+function applySavedReviewToRow(row, saved) {
+  const previous = row.decision || 'pending'
+  row.decision = saved.decision
+  row.decision_note = saved.note || ''
+  row.reviewer = saved.reviewer || ''
+  row.review_updated_at = saved.updated_at || ''
+  delete noteDrafts[row.candidate_key]
+  if (candidates.value?.decision_counts && previous !== saved.decision) {
+    const counts = candidates.value.decision_counts
+    if (previous in counts && counts[previous] > 0) counts[previous]--
+    counts[saved.decision] = (counts[saved.decision] || 0) + 1
+  }
+  const index = reviews.value.findIndex(
+    (review) =>
+      review.candidate_key === saved.candidate_key &&
+      review.candidate_type === saved.candidate_type,
+  )
+  if (index >= 0) reviews.value.splice(index, 1, saved)
+  else reviews.value.unshift(saved)
+}
+
 async function saveDecision(row, decision) {
   if (!props.run?.id || savingKey.value) return
   saveError.value = ''
@@ -430,30 +488,57 @@ async function saveDecision(row, decision) {
       note,
       reviewer: reviewer.value.trim() || 'local',
     })
-    const previous = row.decision || 'pending'
     const target = rows.value.find((item) => item.candidate_key === row.candidate_key) || row
-    target.decision = saved.decision
-    target.decision_note = saved.note || ''
-    target.reviewer = saved.reviewer || ''
-    target.review_updated_at = saved.updated_at || ''
-    delete noteDrafts[row.candidate_key]
-    if (candidates.value?.decision_counts && previous !== saved.decision) {
-      const counts = candidates.value.decision_counts
-      if (previous in counts && counts[previous] > 0) counts[previous]--
-      counts[saved.decision] = (counts[saved.decision] || 0) + 1
-    }
-    const index = reviews.value.findIndex(
-      (review) =>
-        review.candidate_key === saved.candidate_key &&
-        review.candidate_type === saved.candidate_type,
-    )
-    if (index >= 0) reviews.value.splice(index, 1, saved)
-    else reviews.value.unshift(saved)
+    applySavedReviewToRow(target, saved)
     exportResult.value = null
   } catch (err) {
     saveError.value = String(err?.message || err)
   } finally {
     savingKey.value = ''
+  }
+}
+
+async function applyBulkDecision(decision) {
+  if (!props.run?.id || bulkBusy.value || savingKey.value) return
+  saveError.value = ''
+  exportError.value = ''
+  bulkNotice.value = ''
+  const chosen = selectedRows.value
+  if (!chosen.length) {
+    saveError.value = 'Select at least one candidate row before applying a bulk decision.'
+    return
+  }
+  bulkBusy.value = decision
+  try {
+    const note = bulkNote.value.trim()
+    const result = await api.bulkSaveCuration(props.run.id, {
+      polarity: selectedPolarity.value,
+      candidate_type: candidateType.value,
+      decision,
+      note,
+      reviewer: reviewer.value.trim() || 'local',
+      items: chosen.map((row) => ({
+        feature_index: Number(row.feature_index),
+        library_spectrum_id: row.library_spectrum_id || '',
+        compound_id: candidateType.value === 'compound' ? row.compound_id || '' : '',
+        adduct: row.library_adduct || row.adduct || '',
+        compound_name: row.compound_name || '',
+      })),
+    })
+    const savedByKey = new Map((result.reviews || []).map((review) => [review.candidate_key, review]))
+    for (const row of chosen) {
+      const saved = savedByKey.get(row.candidate_key)
+      if (saved) applySavedReviewToRow(row, saved)
+    }
+    selectedKeys.value = new Set()
+    bulkNote.value = ''
+    bulkNotice.value = `${result.updated} candidate${result.updated === 1 ? '' : 's'} marked ${decision}${note ? ` · note: ${note}` : ''}.`
+    exportResult.value = null
+    await loadReviews()
+  } catch (err) {
+    saveError.value = String(err?.message || err)
+  } finally {
+    bulkBusy.value = ''
   }
 }
 
@@ -561,6 +646,7 @@ watch(
 watch(
   () => [selectedPolarity.value, succeededJobId.value, candidateType.value, statusFilter.value, decisionFilter.value, appliedQuery.value, offset.value],
   () => {
+    clearSelection()
     loadCandidates()
   },
 )
@@ -873,10 +959,45 @@ onBeforeUnmount(() => {
         {{ saveError }}
       </p>
 
+      <div v-if="rows.length" class="bulk-bar" role="group" aria-label="Bulk curation actions">
+        <label class="bulk-select">
+          <input type="checkbox" :checked="allPageSelected" :disabled="!rows.length" aria-label="Select all candidates on this page" @change="toggleAllPage" />
+          <span>{{ selectedCount ? `${selectedCount} selected` : 'Select page' }}</span>
+        </label>
+        <input
+          v-model="bulkNote"
+          class="input bulk-note"
+          type="text"
+          maxlength="2000"
+          placeholder="Bulk review note (optional)"
+          aria-label="Bulk review note"
+          :disabled="!selectedCount || Boolean(bulkBusy)"
+        />
+        <div class="bulk-actions">
+          <button class="btn btn-primary bulk-btn" type="button" :disabled="!selectedCount || Boolean(bulkBusy) || Boolean(savingKey)" @click="applyBulkDecision('accepted')">
+            <PhCheckCircle :size="13" weight="bold" aria-hidden="true" />
+            {{ bulkBusy === 'accepted' ? 'Accepting…' : `Accept selected${selectedCount ? ` (${selectedCount})` : ''}` }}
+          </button>
+          <button class="btn btn-soft bulk-btn" type="button" :disabled="!selectedCount || Boolean(bulkBusy) || Boolean(savingKey)" @click="applyBulkDecision('rejected')">
+            <PhX :size="13" weight="bold" aria-hidden="true" />
+            {{ bulkBusy === 'rejected' ? 'Rejecting…' : `Reject selected${selectedCount ? ` (${selectedCount})` : ''}` }}
+          </button>
+          <button class="btn btn-soft bulk-btn" type="button" :disabled="!selectedCount || Boolean(bulkBusy) || Boolean(savingKey)" @click="applyBulkDecision('deferred')">
+            <PhClock :size="13" weight="bold" aria-hidden="true" />
+            {{ bulkBusy === 'deferred' ? 'Deferring…' : `Defer selected${selectedCount ? ` (${selectedCount})` : ''}` }}
+          </button>
+          <button v-if="selectedCount" class="btn btn-soft bulk-btn" type="button" :disabled="Boolean(bulkBusy)" @click="clearSelection">Clear</button>
+        </div>
+      </div>
+      <p v-if="bulkNotice" class="library-notice" role="status">{{ bulkNotice }}</p>
+
       <div class="table-scroll-wrap" :aria-busy="candidatesLoading">
         <table class="review-table">
           <thead>
             <tr>
+              <th scope="col" class="select-col">
+                <input type="checkbox" :checked="allPageSelected" :disabled="!rows.length" aria-label="Select all candidates on this page" @change="toggleAllPage" />
+              </th>
               <th scope="col">Feature</th>
               <th scope="col">Query m/z</th>
               <th scope="col">RT (s)</th>
@@ -903,6 +1024,9 @@ onBeforeUnmount(() => {
           </thead>
           <tbody v-if="rows.length">
             <tr v-for="row in rows" :key="row.candidate_key" :class="rowTone(row)">
+              <td class="select-col">
+                <input type="checkbox" :checked="isSelected(row)" :aria-label="`Select ${row.compound_name || row.candidate_key}`" @change="toggleRow(row)" />
+              </td>
               <td><span class="mono">{{ row.feature_index }}</span></td>
               <td><span class="mono">{{ fmtNumber(row.query_mz, 4) }}</span></td>
               <td><span class="mono">{{ fmtNumber(row.query_rt_seconds, 1) }}</span></td>
@@ -1099,6 +1223,19 @@ onBeforeUnmount(() => {
   margin-top: 12px;
 }
 
+.select-col { width: 30px; padding-right: 4px !important; text-align: center; }
+.select-col input[type="checkbox"] { width: 14px; height: 14px; cursor: pointer; accent-color: var(--teal-deep); }
+.bulk-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.bulk-select { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-soft); font-size: 10.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.bulk-select input { width: 14px; height: 14px; accent-color: var(--teal-deep); }
+.bulk-note { flex: 1 1 220px; min-width: 160px; min-height: 30px; font-size: 11px; }
+.bulk-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bulk-btn { min-height: 30px; font-size: 10px; }
+@media (max-width: 620px) {
+  .bulk-note { flex-basis: 100%; }
+  .bulk-actions { width: 100%; }
+  .bulk-btn { flex: 1 1 auto; }
+}
 .library-panel {
   min-width: 0;
   padding: 12px;

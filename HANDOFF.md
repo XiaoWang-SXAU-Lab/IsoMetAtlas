@@ -1,5 +1,82 @@
 # 开发交接 · 2026-12-02
 
+## 2026-12-24 P2：bulk curation UX + macOS .app/DMG 打包
+
+- **Bulk curation UX**：
+  - 后端 `POST /api/runs/{id}/curation/bulk`（`Manager.BulkSaveLibraryReviews`）：
+    同一 polarity/candidate_type 下 1..500 items 批量 upsert accept/reject/defer，
+    共用 note/reviewer；先全量校验（feature_index、spectrum id / compound id+
+    adduct、重复 candidate key 拒绝 400、note/reviewer 长度、decision、空 items/
+    超 500）；`Store.SaveLibraryReviews` 单事务 upsert；返回
+    `{run_id,polarity,candidate_type,decision,updated,reviews}`；未知 run 404。
+  - `LiveLibraryReview.vue`：表格 checkbox 列 + 页头全选；bulk bar（选中计数
+    /Select page、共享 note、Accept/Reject/Defer selected (N)、Clear）；分页/
+    类型/polarity/过滤变化清空选择；成功后 in-place 更新行设计/计数/reviews，
+    notice `${updated} candidate(s) marked ...`；reviewer 复用 Export panel
+    输入；单行按钮通过共享 `applySavedReviewToRow` 逻辑未变。
+  - 测试：`TestBulkSaveLibraryReviews`（reject/upsert accept/compound defer/
+    校验错误不落库/未知 run）；`projects_api_test.go` 增加 bulk 200/empty 400。
+  - 真实 QA（gated run `run-20261224-154750-cd2`，API 创建 7 步，QA 后通过
+    `DELETE /api/runs/...` 清理）：选 2 行 rejection→`2 candidates marked
+    rejected · note: bulk UI QA rejection.`，行状态/计数更新（0 accepted /
+    2 rejected / 831 pending），API 返回对应 2 rejected reviews；select-all
+    50 行 → Accept selected (50)，Clear 清空；compound tab 选 1 行 defer→
+    `1 candidate marked deferred · note: compound bulk QA defer.`，API 3 条
+    reviews；桌面/390 均 0 error，390 `scrollWidth=clientWidth=390`、bulk bar
+    306px、3 按钮/50 checkbox 可见。
+  - 文档 `docs/bulk-review-20261224.md`；QA 脚本/截图 `qa-tools/bulk-review-ui.mjs`、
+    `bulk-review-ui.out`、`shots-redesign/bulk-review-*.png`。
+- **macOS .app + DMG 打包**：
+  - 新 `packaging/macos/build_app.sh` + `packaging/macos/launcher.sh`：
+    `build_app.sh` 从 build root 取 `bin/isometatlas-api`、`bin/imat-engine`、
+    `web-release-dist`，从 `--openms-root`（默认
+    `~/Library/Caches/IsoMetAtlas/openms-3.6.0`）取 native OpenMS，加
+    `configs/relations`、LICENSE/THIRD_PARTY_NOTICES/README、OpenMS bundle
+    全部 license/notice（`share/OpenMS/LICENSES`、`THIRDPARTY`、
+    `THIRD-PARTY-NOTICES.txt`、`share/licenses`）、sips/iconutil 生成
+    app-icon.icns；拒绝 dev web build（`/src/main.js`）和 legacy fixture
+    markers；默认 ad-hoc codesign、hdiutil 生成 UDZO DMG；支持
+    `--build-root/--openms-root/--output-dir/--no-dmg/--skip-sign`。
+    Synology 上 `ditto` 对 `configs/openms/README.md` 会超时，因此 repo 小文件
+    改用 rsync/cp 且只打包运行所需的 `configs/relations`。
+  - launcher：native API + 内置 OpenMS/engine/web/configs，`127.0.0.1:18765`
+    （可 `ISOMETATLAS_DESKTOP_PORT` override），默认数据目录
+    `~/Library/Application Support/IsoMetAtlas` + 空 `libraries/`（无 demo
+    seed），日志 `api.log`，轮询 `/api/health` 后 `open` 浏览器
+    （`ISOMETATLAS_NO_BROWSER=1` 可禁用），trap EXIT/INT/TERM 停止 API。
+  - 验证：`bash -n` 通过；`ISOMETATLAS_BUILD_ROOT=... bash
+    packaging/macos/build_app.sh` 10.7s 成功产出
+    `dist/IsoMetAtlas.app`（327 MB）+ `dist/IsoMetAtlas-0.1.0-arm64.dmg`
+    （120 MB）；`hdiutil verify` checksum VALID；Info.plist version 0.1.0 /
+    bundle id `org.isometatlas.app`；licenses/configs/icon 存在；ad-hoc
+    `codesign -dv` `Signature=adhoc`，非 deep verify valid（`--strict --deep`
+    在本机会打印 spurious "No such file or directory" 但 exit 0）；headless
+    launcher 启动测试：health ok v0.1.0、`/` 200 title IsoMetAtlas、
+    `/api/projects` → `{"projects":[]}`、SIGTERM 后 launcher/API 退出、
+    18765 端口释放；临时 QA data 已删。构建产物在 build root `dist/`，不进 Git。
+  - 文档 `docs/desktop-packaging-20261224.md`；更新 `packaging/macos/README.md`、
+    `THIRD_PARTY_NOTICES.md`（native OpenMS license 树 + ECharts/Phosphor/
+    Fontsource 实际依赖）。
+- 其他：
+  - 更新 NEWS、roadmap（M5 bulk review done / M6 app+DMG done，Developer ID
+    notarized installer 仍待）、web/backend README、THIRD_PARTY_NOTICES。
+  - 8080 API 最新 binary + dev `web-dist`（PID 8635）；QA gated run 已清理，
+    仅保留 demo project + legacy run `run-20261224-073708-e5e`。
+  - PostgreSQL runtime QA：启动 Colima + 缓存镜像
+    `docker.m.daocloud.io/library/postgres:16-alpine`（127.0.0.1:55432），用最新
+    API binary + `--db-url`（18080 + 临时 data-dir）验证 health、初始 projects 空、
+    POST/GET/DELETE project、psql 直接查到项目行、schema 自动迁移 9 张表；QA 后
+    kill API/remove 容器/删临时目录。详情 `docs/postgres-runtime-qa-20261224.md`。
+  - Docker/PostgreSQL compose 实跑仍未完成：该环境 Docker CLI 无 compose
+    plugin（`docker: unknown command: docker compose`、无 `docker-compose`）；
+    `docker pull node:22-bookworm-slim` Docker Hub dial timeout（30s），
+    Dockerfile 基础镜像无缓存；因此 `docker compose up -d --build` 记为
+    NOT VERIFIED；`docs/postgres-runtime-qa-20261224.md`。QA 后已 `colima stop`
+    恢复原状态（之前 Stopped）。
+- 剩余 unresolved：Developer ID 签名/公证的正式桌面安装包（Windows 打包）、
+  PostgreSQL compose 实际 build/up 验证、auth/多租户、AI 摘要占位政策、
+  独立外部 benchmark 的 FDR/RT 模型验证、multi-project validation。
+
 ## 2026-12-24 P2：项目/run 删除 API + UI
 
 - 范围：支持安全删除单个 analysis run 或整个 project（DB 行 + 受管目录/日志），

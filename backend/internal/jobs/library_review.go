@@ -69,6 +69,97 @@ type LibraryCandidatesPage struct {
 	StatusCounts   map[string]int      `json:"status_counts"`
 }
 
+type LibraryBulkReviewItem struct {
+	FeatureIndex      int    `json:"feature_index"`
+	LibrarySpectrumID string `json:"library_spectrum_id"`
+	CompoundID        string `json:"compound_id"`
+	Adduct            string `json:"adduct"`
+	CompoundName      string `json:"compound_name"`
+}
+
+type LibraryBulkReviewInput struct {
+	Polarity      string                  `json:"polarity"`
+	CandidateType string                  `json:"candidate_type"`
+	Decision      string                  `json:"decision"`
+	Note          string                  `json:"note"`
+	Reviewer      string                  `json:"reviewer"`
+	Items         []LibraryBulkReviewItem `json:"items"`
+}
+
+func (m *Manager) BulkSaveLibraryReviews(runID string, input LibraryBulkReviewInput) (map[string]any, error) {
+	run, ok := m.store.GetRun(runID)
+	if !ok {
+		return nil, notFoundf("run %q not found", runID)
+	}
+	pol, err := resolveRunPolarity(run, input.Polarity, false)
+	if err != nil {
+		return nil, err
+	}
+	ctype := strings.ToLower(strings.TrimSpace(input.CandidateType))
+	if ctype == "" {
+		ctype = "spectrum"
+	}
+	if ctype != "spectrum" && ctype != "compound" {
+		return nil, invalidf("candidate_type must be spectrum or compound")
+	}
+	decision := strings.ToLower(strings.TrimSpace(input.Decision))
+	if decision != "accepted" && decision != "rejected" && decision != "deferred" {
+		return nil, invalidf("decision must be accepted, rejected or deferred")
+	}
+	note := strings.TrimSpace(input.Note)
+	if utf8.RuneCountInString(note) > 2000 {
+		return nil, invalidf("note is too long (max 2000 characters)")
+	}
+	reviewer := strings.TrimSpace(input.Reviewer)
+	if reviewer == "" {
+		reviewer = "local"
+	}
+	if utf8.RuneCountInString(reviewer) > 100 {
+		return nil, invalidf("reviewer is too long")
+	}
+	if len(input.Items) == 0 {
+		return nil, invalidf("items must contain at least one candidate")
+	}
+	if len(input.Items) > 500 {
+		return nil, invalidf("bulk review supports at most 500 items")
+	}
+	seen := map[string]bool{}
+	updatedAt := now()
+	reviews := make([]*LibraryReview, 0, len(input.Items))
+	for index, item := range input.Items {
+		if item.FeatureIndex < 0 {
+			return nil, invalidf("items[%d]: feature_index must be >= 0", index)
+		}
+		spectrumID := strings.TrimSpace(item.LibrarySpectrumID)
+		compoundID := strings.TrimSpace(item.CompoundID)
+		adduct := strings.TrimSpace(item.Adduct)
+		if ctype == "spectrum" && spectrumID == "" {
+			return nil, invalidf("items[%d]: library_spectrum_id is required for a spectrum candidate", index)
+		}
+		if ctype == "compound" && (compoundID == "" || adduct == "") {
+			return nil, invalidf("items[%d]: compound_id and adduct are required for a compound candidate", index)
+		}
+		key := candidateKey(ctype, item.FeatureIndex, spectrumID, compoundID, adduct)
+		if seen[key] {
+			return nil, invalidf("items[%d]: duplicate candidate %q in bulk request", index, key)
+		}
+		seen[key] = true
+		reviews = append(reviews, &LibraryReview{
+			RunID: runID, Polarity: pol, CandidateKey: key, CandidateType: ctype,
+			FeatureIndex: item.FeatureIndex, LibrarySpectrumID: spectrumID,
+			CompoundID: compoundID, Adduct: adduct, CompoundName: strings.TrimSpace(item.CompoundName),
+			Decision: decision, Note: note, Reviewer: reviewer, UpdatedAt: updatedAt,
+		})
+	}
+	if err := m.store.SaveLibraryReviews(reviews); err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"run_id": runID, "polarity": pol, "candidate_type": ctype,
+		"decision": decision, "updated": len(reviews), "reviews": reviews,
+	}, nil
+}
+
 type LibraryExportSummary struct {
 	ExportID     string         `json:"export_id"`
 	RunID        string         `json:"run_id"`

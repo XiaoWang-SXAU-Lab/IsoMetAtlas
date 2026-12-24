@@ -380,6 +380,22 @@ func TestProjectSampleUploadRegisterAndRunAPI(t *testing.T) {
 	if status, _ := doJSONRequest(t, "POST", ts.URL+"/api/runs/"+runID+"/library-export", map[string]any{"polarity": "neg"}); status != 400 {
 		t.Fatalf("export without accepted candidates should be 400, got %d", status)
 	}
+	status, bulkResp := doJSONRequest(t, "POST", ts.URL+"/api/runs/"+runID+"/curation/bulk", map[string]any{
+		"polarity": "neg", "candidate_type": "spectrum", "decision": "accepted",
+		"note": "bulk accepted", "reviewer": "bulk-qa",
+		"items": []map[string]any{
+			{"feature_index": 45, "library_spectrum_id": "spec:1", "compound_name": "Acetylenedicarboxylic acid"},
+			{"feature_index": 82, "library_spectrum_id": "spec:2", "compound_name": "Deoxyglucose"},
+		},
+	})
+	if status != 200 || bulkResp["updated"].(float64) != 2 || bulkResp["decision"] != "accepted" {
+		t.Fatalf("bulk curation failed: %d %v", status, bulkResp)
+	}
+	if status, _ := doJSONRequest(t, "POST", ts.URL+"/api/runs/"+runID+"/curation/bulk", map[string]any{
+		"polarity": "neg", "candidate_type": "spectrum", "decision": "accepted", "items": []map[string]any{},
+	}); status != 400 {
+		t.Fatalf("empty bulk request should be 400, got %d", status)
+	}
 	if status, _ := doJSONRequest(t, "PUT", ts.URL+"/api/runs/"+runID+"/curation", map[string]any{
 		"polarity": "neg", "candidate_type": "spectrum", "feature_index": 82, "decision": "accepted",
 	}); status != 400 {

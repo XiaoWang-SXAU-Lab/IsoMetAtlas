@@ -3,23 +3,48 @@
 IsoMetAtlas ships OpenMS inside the `.app`. Docker is used for development and
 CI, but it is not part of the user-facing dmg.
 
+## Build the app + DMG
+
+Prerequisites: native OpenMS bundle (`packaging/macos/build_openms_bundle.sh`)
+and built artifacts in the platform build root (`./engine/build.sh`,
+`./backend/build.sh`, `./web/build.sh` — `web-release-dist` is required).
+
+```sh
+export ISOMETATLAS_BUILD_ROOT="$HOME/Library/Caches/IsoMetAtlas-build/macos-$(uname -m)"
+./packaging/macos/build_app.sh
+```
+
+The script stages `IsoMetAtlas.app` under the build root and writes
+`IsoMetAtlas-<version>-<arch>.dmg` to `<build-root>/dist/` by default. Options:
+`--openms-root DIR`, `--build-root DIR`, `--output-dir DIR`, `--no-dmg`,
+`--skip-sign`. `ISOMETATLAS_CODESIGN_IDENTITY` defaults to `-` (ad-hoc).
+Details/verification: `../../docs/desktop-packaging-20261224.md`.
+
+The launcher (`Contents/MacOS/IsoMetAtlas`) starts the bundled API in native
+OpenMS mode on `127.0.0.1:18765` (override `ISOMETATLAS_DESKTOP_PORT`), uses
+`~/Library/Application Support/IsoMetAtlas` as the default empty data dir with
+an empty `libraries/` folder, opens the browser (disable with
+`ISOMETATLAS_NO_BROWSER=1`), logs to `<data-dir>/api.log`, and stops the API on
+exit.
+
 ## Bundle layout
 
 ```text
 IsoMetAtlas.app/
   Contents/
-    MacOS/IsoMetAtlas                 app launcher / Go API wrapper
+    Info.plist
+    MacOS/
+      IsoMetAtlas                      shell launcher (API + browser + cleanup)
+      isometatlas-api                  Go API
+      imat-engine                      Rust engine binary
     Resources/
-      openms/                         native OpenMS 3.6.0 (arm64)
-        bin/FeatureFinderMetabo
-        bin/MapAlignerPoseClustering
-        bin/FeatureLinkerUnlabeledKD
-        bin/TextExporter
-        bin/FileConverter
-        lib/
-        share/OpenMS/
-      engine/imat-engine              Rust association binary
-      web/                            built Vue dashboard
+      app-icon.icns
+      web-dist/                        release UI bundle (no legacy/demo fixtures)
+      configs/relations/               adduct/neutral-loss relation tables
+      openms/                          native OpenMS 3.6.0 (arm64)
+      licenses/                        LICENSE, THIRD_PARTY_NOTICES.md, README.md
+        openms/                        OpenMS LICENSES/THIRDPARTY/share-licenses
+        web/
 ```
 
 The Go API runs in native OpenMS mode:

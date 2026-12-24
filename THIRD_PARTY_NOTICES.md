@@ -25,6 +25,13 @@ licenses.
 - License: BSD 3-Clause
 - Container used by this repository:
   `quay.io/biocontainers/openms:3.6.0--hc52dbad_0`
+- Native macOS desktop builds bundle an osx-arm64 OpenMS 3.6.0 environment
+  built from conda-forge/bioconda into `IsoMetAtlas.app/Contents/Resources/openms`.
+  The bundle's authoritative license/notice files are copied into
+  `Contents/Resources/licenses/openms/`:
+  `share/OpenMS/LICENSES/` (OpenMS BSD 3-Clause + vendored third-party
+  licenses), `share/OpenMS/THIRDPARTY/`, `share/OpenMS/THIRD-PARTY-NOTICES.txt`
+  and `share/licenses/` (conda package license files).
 - The container includes third-party libraries with their own licenses. The
   authoritative notices are inside the image, typically under
   `share/OpenMS/THIRD-PARTY-NOTICES.txt`, `share/OpenMS/LICENSES` and
@@ -62,8 +69,12 @@ The Rust engine is a separate binary, not linked into the Go process.
 
 - Vue 3 — MIT
 - Vite — MIT (development/build tool)
-- ECharts — Apache-2.0 (planned; not currently a dependency)
+- ECharts — Apache-2.0
+- @phosphor-icons/vue — MIT
+- @fontsource/fira-sans / @fontsource-variable/fira-code — SIL Open Font License 1.1
 - Go standard library and modules — BSD/Apache/MIT; audit before distribution
+- The macOS `.app` also copies the OpenMS bundle license/notice tree into
+  `Contents/Resources/licenses/openms/` (see OpenMS section above).
 
 ## Vendor raw readers
 

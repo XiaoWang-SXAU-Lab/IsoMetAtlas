@@ -34,6 +34,19 @@ func (s *Server) saveLibraryReview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, review)
 }
 
+func (s *Server) bulkSaveLibraryReview(w http.ResponseWriter, r *http.Request) {
+	var input jobs.LibraryBulkReviewInput
+	if !decodeBody(w, r, &input) {
+		return
+	}
+	result, err := s.manager.BulkSaveLibraryReviews(r.PathValue("id"), input)
+	if err != nil {
+		writeMappedError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (s *Server) listLibraryCandidates(w http.ResponseWriter, r *http.Request) {
 	offset, err := queryInt(r, "offset", 0, 0, 1<<30)
 	if err != nil {

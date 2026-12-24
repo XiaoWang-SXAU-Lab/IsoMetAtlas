@@ -6,6 +6,32 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
 
 ### Added
 
+- **Bulk curation actions (P2)** (2026-12-24): new
+  `POST /api/runs/{id}/curation/bulk` upserts up to 500 accept/reject/defer
+  reviews for one polarity/type with shared note/reviewer in a single DB
+  transaction; duplicate keys and invalid items rejected before any write.
+  `LiveLibraryReview.vue` adds row/page checkboxes and a bulk bar
+  (select page, accept/reject/defer selected with shared note, clear), updating
+  rows/counts in place. Verified by Go/API tests and real gated UI QA at
+  1440/390 px; docs `docs/bulk-review-20261224.md`.
+- **macOS .app + DMG packaging (P2)** (2026-12-24): new
+  `packaging/macos/build_app.sh` + `launcher.sh` stage `IsoMetAtlas.app` with
+  Go API, Rust engine, release web bundle, native OpenMS 3.6.0, relation
+  configs, licenses/notices and icon; ad-hoc codesign by default and DMG
+  creation via `hdiutil`; launcher starts native API on `127.0.0.1:18765` with
+  empty Application Support data dir/libraries, waits for health, opens the
+  browser and stops the API on exit. Verified: app 327 MB + DMG 120 MB,
+  `hdiutil verify` valid, headless launch health/root/projects [] and clean
+  shutdown; Developer ID signing/notarization remains for public distribution.
+  Details: `docs/desktop-packaging-20261224.md`.
+- **PostgreSQL runtime QA (2026-12-24)**: latest API binary run against a real
+  PostgreSQL 16 container (`docker.m.daocloud.io/library/postgres:16-alpine`)
+  verified health, empty initial projects, project POST/GET/DELETE persisted
+  through `psql`, and 9-table schema auto-migration. Full
+  `deploy/docker-compose.yml` up/build remains NOT VERIFIED here: the local
+  Docker CLI lacks the Compose plugin and Docker Hub base-image pulls timed out
+  (`node:22-bookworm-slim` dial i/o timeout). Details:
+  `docs/postgres-runtime-qa-20261224.md`.
 - **Project and run deletion (P2)** (2026-12-24): new `DELETE /api/runs/{id}`
   and `DELETE /api/projects/{id}` remove managed run/project directories, job
   logs and persisted run/job/workflow/review/sample rows in a transaction;

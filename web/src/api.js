@@ -152,6 +152,11 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
+  bulkSaveCuration: (runId, payload) =>
+    request(`/api/runs/${encodeURIComponent(runId)}/curation/bulk`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   exportLibrary: (runId, payload) =>
     request(`/api/runs/${encodeURIComponent(runId)}/library-export`, {
       method: 'POST',
