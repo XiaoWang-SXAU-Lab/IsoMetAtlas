@@ -183,6 +183,34 @@ func TestWorkflowGatedRunAPI(t *testing.T) {
 			t.Errorf("audit events missing %q: %s", want, events)
 		}
 	}
+	// Feature Explorer endpoint: list, filter, detail and validation.
+	status, featuresResp := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/features?polarity=neg", nil)
+	if status != 200 || featuresResp["available"] != true {
+		t.Fatalf("features endpoint failed: %d %v", status, featuresResp)
+	}
+	summary := featuresResp["summary"].(map[string]any)
+	if summary["total_features"].(float64) != 1 {
+		t.Fatalf("unexpected feature summary: %v", summary)
+	}
+	table := featuresResp["table"].(map[string]any)
+	if table["total"].(float64) != 1 || len(table["rows"].([]any)) != 1 {
+		t.Fatalf("unexpected feature table: %v", table)
+	}
+	if status, filtered := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/features?preset=unpaired&sort=mz", nil); status != 200 || filtered["table"].(map[string]any)["total"].(float64) != 1 {
+		t.Fatalf("feature preset filter failed: %d %v", status, filtered)
+	}
+	if status, detail := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/features/0?polarity=neg", nil); status != 200 || detail["available"] != true {
+		t.Fatalf("feature detail endpoint failed: %d %v", status, detail)
+	}
+	if status, _ := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/features/99", nil); status != 404 {
+		t.Fatalf("expected 404 unknown feature detail, got %d", status)
+	}
+	if status, _ := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/features?preset=bogus", nil); status != 400 {
+		t.Fatalf("expected 400 invalid feature preset, got %d", status)
+	}
+	if status, _ := doJSONRequest(t, "GET", ts.URL+"/api/runs/run-missing/features", nil); status != 404 {
+		t.Fatalf("expected 404 features for unknown run, got %d", status)
+	}
 	// Revise step 2 -> child revision with inherited design, old run stale.
 	status, child := doJSONRequest(t, "POST", ts.URL+"/api/runs/"+runID+"/revise", map[string]any{
 		"step_key": "features_consensus", "reviewer": "qa", "note": "revise threshold",

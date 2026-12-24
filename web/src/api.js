@@ -97,6 +97,10 @@ export const api = {
   getRunNetwork: (id, params) =>
     request(`/api/runs/${encodeURIComponent(id)}/network${queryString(params)}`),
   getRunQC: (id) => request(`/api/runs/${encodeURIComponent(id)}/qc`),
+  getRunFeatures: (id, params) =>
+    request(`/api/runs/${encodeURIComponent(id)}/features${queryString(params)}`),
+  getRunFeatureDetail: (id, index, params) =>
+    request(`/api/runs/${encodeURIComponent(id)}/features/${encodeURIComponent(index)}${queryString(params)}`),
   getWorkflow: (id) => request(`/api/runs/${encodeURIComponent(id)}/workflow`),
   getWorkflowAudit: (id) => request(`/api/runs/${encodeURIComponent(id)}/audit`),
   runWorkflowStep: (id, stepKey, payload = {}) =>

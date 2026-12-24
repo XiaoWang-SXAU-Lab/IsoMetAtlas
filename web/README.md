@@ -23,8 +23,8 @@ normalizes to `#/workbench`).
 - Sidebar: project selector/new project, gated run selector/new gated analysis,
   current step state, step params, run/retry/stop/revision, reviewer/actor.
 - Main: 7-step navigator + step content:
-  design (`WorkbenchDesignStep.vue`), features (reused `LiveRunResults.vue`),
-  QC (`WorkbenchQcStep.vue`), association (`LiveRunResults` +
+  design (`WorkbenchDesignStep.vue`), features (`LiveRunResults` +
+  `FeatureExplorer`), QC (`WorkbenchQcStep.vue`), association (`LiveRunResults` +
   `LiveEvidenceBrowser`), isotope/mirror (`LiveRunResults`), network
   (`LiveNetworkView`), annotation/release (`LiveAnnotationView`,
   `LiveLibraryReview`, `LiveLibraryRelease`). Review bar approves/requests
@@ -201,6 +201,14 @@ workbench topbar and directly at `#/backend` (aliases `#/live`, `#/projects`).
   kind/component-type charts, component selector, interactive ECharts
   component graph (clickable nodes), component/node detail grids and a
   filtered/paginated edge table (kind/status) with core edges highlighted.
+- **feature explorer** (`FeatureExplorer.vue`, Step 2 below
+  `LiveRunResults`): `GET /api/runs/{id}/features` per-feature union of
+  consensus, assignment MS2 scans, isotope/mirror pairs, network
+  node/component/edges, library spectrum/compound candidates and curation;
+  summary cards, search (250 ms debounce), 14 evidence presets, min-detected,
+  7 sorts, 50-row pagination and a clickable detail panel with per-sample,
+  pair, MS2, network, annotation and review tables. Missing later-step
+  artifacts show warnings and empty evidence, never errors.
 - **versioned library release** (`LiveLibraryRelease.vue`, page-wide section
   below projects/runs): source-run checklist with accepted counts, release
   name/version/created-by/min-RT-observations form, publish button, and

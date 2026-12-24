@@ -6,6 +6,22 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
 
 ### Added
 
+- **Feature Explorer (P1 feature evidence)** (2026-12-24): new
+  `GET /api/runs/{id}/features` and `GET /api/runs/{id}/features/{index}`
+  endpoints plus `FeatureExplorer.vue` in the Live Workbench features step.
+  Joins per consensus feature: consensus m/z/RT/charge/intensity/per-sample
+  values, per-sample best-owner assignment scans (geometry lookup within
+  10 ppm / 5 s), isotope pairs + MS2 mirror rows, network node/component/
+  incident edges, latest library spectrum + compound candidates and curation
+  reviews. Search, 14 evidence presets, explicit annotation/mirror/network/
+  review filters, min-detected, 7 sorts, 50-row pagination and a row detail
+  panel. Missing later-step artifacts return empty evidence + explicit
+  warnings; single-entry stamp cache invalidates on artifact changes. Verified
+  by Go unit/API tests, 26 web tests, release-bundle smoke and real gated QA
+  (62,287 features; 4,319 with MS2; 14,748 clean-pair features; 276
+  mirror-supported; 46,900 with network edges; 0 desktop/mobile console errors;
+  390 px table wrapper scrolls independently). Details:
+  `docs/feature-explorer-20261224.md`.
 - **Release edition isolation for demo/legacy content** (2026-12-24): the
   release bundle now uses its own entry (`src/main.release.js` →
   `src/release/ReleaseApp.vue`) that renders only the Live Workbench and

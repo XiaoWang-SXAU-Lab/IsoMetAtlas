@@ -29,7 +29,11 @@ UI; the old precomputed reference workspace (`#/step/:id`) is explicitly marked
     1. `WorkbenchDesignStep.vue` — sample upload / path registration / delete /
        reference selection, project sample table, gated analysis list and design
        lock hash/artifact details.
-    2. `LiveRunResults.vue` — featurefinder/consensus results and charts.
+    2. `LiveRunResults.vue` + `FeatureExplorer.vue` — featurefinder/consensus
+       results and charts, plus the per-feature joined evidence explorer
+       (`GET /api/runs/{id}/features` and `/features/{index}`):
+       consensus + assignment MS2 + isotope/mirror + network + library
+       annotation + curation, search/presets/sorts/pagination/detail).
     3. `WorkbenchQcStep.vue` — `GET /api/runs/{id}/qc` summary: feature/sample
        counts, per-sample detected/missingness/intensity table, detection bar
        chart, QC replicate status, blank signal metrics, explicit boundaries.

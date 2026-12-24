@@ -2,6 +2,9 @@ package api
 
 import (
 	"net/http"
+	"strconv"
+
+	"isometatlas/backend/internal/jobs"
 )
 
 func (s *Server) runAnnotation(w http.ResponseWriter, r *http.Request) {
@@ -61,6 +64,50 @@ func (s *Server) runNetwork(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) runQC(w http.ResponseWriter, r *http.Request) {
 	data, err := s.manager.GetQCAssessment(r.PathValue("id"))
+	if err != nil {
+		writeMappedError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, data)
+}
+
+func (s *Server) runFeatures(w http.ResponseWriter, r *http.Request) {
+	offset, err := queryInt(r, "offset", 0, 0, 1<<30)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	limit, err := queryInt(r, "limit", 50, 1, 200)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	minDetected, err := queryInt(r, "min_detected", 0, 0, 1<<30)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	q := r.URL.Query()
+	data, err := s.manager.RunFeatureExplorer(r.PathValue("id"), jobs.FeatureExplorerFilter{
+		Polarity: q.Get("polarity"), Q: q.Get("q"), Preset: q.Get("preset"),
+		Annotation: q.Get("annotation"), Mirror: q.Get("mirror"), Network: q.Get("network"),
+		Review: q.Get("review"), Sort: q.Get("sort"), MinDetected: minDetected,
+		Offset: offset, Limit: limit,
+	})
+	if err != nil {
+		writeMappedError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, data)
+}
+
+func (s *Server) runFeatureDetail(w http.ResponseWriter, r *http.Request) {
+	index, err := strconv.Atoi(r.PathValue("index"))
+	if err != nil || index < 0 {
+		writeError(w, http.StatusBadRequest, "feature index must be a non-negative integer")
+		return
+	}
+	data, err := s.manager.RunFeatureExplorerDetail(r.PathValue("id"), index, r.URL.Query().Get("polarity"))
 	if err != nil {
 		writeMappedError(w, err)
 		return

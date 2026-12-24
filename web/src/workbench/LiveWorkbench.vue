@@ -17,6 +17,7 @@ import LiveRunResults from '../backend/LiveRunResults.vue'
 import LiveEvidenceBrowser from '../backend/LiveEvidenceBrowser.vue'
 import LiveNetworkView from '../backend/LiveNetworkView.vue'
 import LiveAnnotationView from '../backend/LiveAnnotationView.vue'
+import FeatureExplorer from '../backend/FeatureExplorer.vue'
 import LiveLibraryReview from '../backend/LiveLibraryReview.vue'
 import LiveLibraryRelease from '../backend/LiveLibraryRelease.vue'
 
@@ -1126,6 +1127,7 @@ watch(actor, (value) => writeStorage('isometatlas.workbench.actor', value))
                 <template v-else-if="focusedStepKey === 'features_consensus'">
                   <div v-if="workflowRun" class="embedded-view">
                     <LiveRunResults :key="liveKey('features_consensus')" :run="workflowRun" />
+                    <FeatureExplorer :key="liveKey('features_consensus')" :run="workflowRun" />
                   </div>
                   <p v-else class="step-empty-inline">Run data is loading…</p>
                 </template>

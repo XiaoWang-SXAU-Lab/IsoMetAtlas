@@ -215,8 +215,13 @@ Acceptance criteria:
       `docs/live-workbench-20261224.md`. **Release isolation (2026-12-24):**
       separate `main.release.js`/`ReleaseApp.vue` entry, Vite release-mode
       module guard + dist fixture scan, `web-release-dist` build output,
-      Dockerfile release build, empty default API data dir; Feature Evidence
-      Explorer (P1) next;
+      Dockerfile release build, empty default API data dir;
+- [x] Feature Explorer (P1, 2026-12-24): `GET /api/runs/{id}/features` +
+      `/features/{index}` per-feature union of consensus, assignment/MS2,
+      isotope/mirror, network, library annotation and curation with search,
+      presets/filters, sorts, pagination and detail panel
+      (`docs/feature-explorer-20261224.md`); deeper QC/pairing step views and
+      parameterized filter presets next;
 - [x] live feature-network and annotation step views with ECharts
       (2026-12-24: `GET /api/runs/{id}/annotation`,
       `GET /api/runs/{id}/annotation/candidate` with real mzML MS2 mirror

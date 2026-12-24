@@ -1,5 +1,77 @@
 # 开发交接 · 2026-12-02
 
+## 2026-12-24 P1 Feature Explorer（Feature Evidence）
+
+- 范围：按 roadmap 推进 P1 Feature Evidence：逐 consensus feature 聚合
+  consensus + MS1–MS2 assignment + isotope/mirror + network + library 注释 +
+  人工审查，支持搜索/过滤预设/排序/分页，并提供 feature detail。
+- 后端（`backend/internal/jobs/feature_explorer.go`）：
+  - `GET /api/runs/{id}/features?polarity=&q=&preset=&annotation=&mirror=&network=&review=&sort=&min_detected=&offset=&limit=`：
+    返回 summary 计数、artifacts 可用性、warnings、table（50/页默认，limit≤200）。
+    支持 14 个 preset（ms2/spectrum/compound/annotated/unannotated/pair/
+    clean_pair/unpaired/mirror_supported/network_component/network_edge/curated/
+    accepted/rejected）、显式 annotation/mirror/network/review filter、
+    min_detected、7 种 sort。
+  - `GET /api/runs/{id}/features/{index}?polarity=`：返回逐 feature detail：
+    consensus samples、isotope/monoisotopic、light/heavy pairs（含 mirror）、
+    匹配 MS2 scans、network node/component/edges（截断标记）、library
+    spectrum/compound candidates（截断标记）、curation reviews；空列表返回 `[]`。
+  - 连接语义：`feature_index` = consensus `CONSENSUS` 行 0-based index；sample
+    role/group 来自 `dataset-manifest.json`（MAP 文件名 stem 映射）；assignment
+    scans 读取 `associate/assignments/{pol}/*.assignments.csv` 的 `best_owner`
+    行，按 consensus sample 几何在 10 ppm / 5 s 内取最近 assignment feature，
+    去重 (sample, scan)；pair 与 mirror 按 `light_feature_index|heavy_feature_index`
+    连接；network nodes/edges/components；library 使用 latest succeeded
+    `library_match` job（与 `/annotation` 一致）；reviews 来自 store。
+  - 缺失后续步骤 artifact 时返回空证据 + warnings（不失败）；仅 consensus
+    存在即可查看。
+  - 单条 stamp cache（consensus/pair/mirror/network/library 文件 size+mtime、
+    assignments 文件与 library job id）；真实 62,287 features 首次 ~0.52s，
+    缓存 filter/detail ~0.01s。
+  - 新测试 `backend/internal/jobs/feature_explorer_test.go`（4-feature fixture，
+    summary/filter/preset/sort/page/detail/unavailable）；`workflow_api_test.go`
+    增加 list/filter/detail/404/400/unknown-run API 断言。
+- 前端（`web/src/backend/FeatureExplorer.vue`，接入 Live Workbench
+  `features_consensus` Step 2，位于 `LiveRunResults` 下方）：
+  - 6 张 summary cards、warnings details、搜索（250ms debounce）、preset/
+    sort/min-detected/reset/refresh/polarity、50 行表格（10 列）与上一页/下一页；
+  - 行点击加载 detail 并 `scrollIntoView`：per-sample 表、pair/mirror 表、
+    MS2 scans 表、network node/edges 表、spectrum/compound candidates 表、
+    curation reviews；partner feature 可点击跳转到其 detail；
+  - 390px 下 summary grid 2 列、toolbar 单列，表格在自身 wrapper 内横向滚动。
+  - `api.js` 新增 `getRunFeatures` / `getRunFeatureDetail`。
+- 验证（本机 macOS build root）：
+  - `go test ./...` / `go vet ./...` pass；`bash web/build.sh`：26 tests pass，
+    dev + release build OK，release guard + `verify-release-dist: OK`。
+  - 真实端到端 QA（native OpenMS 3.6.0 + MoNA/KEGG-gmx 库，4 个真实 neg 样本）：
+    新建 gated run `run-20261224-150113-6e2` 经 API 跑完 7 步（features 10.3s，
+    其余 0.3–1.2s；全部 review_required → approve → succeeded），Feature
+    Explorer 真实数据：62,287 consensus features；4 assignment 文件 /
+    10,514 scan links；4,319 with MS2；315 library spectrum（833 行）；
+    6,556 compound（9,718 行）；18,737 pair features（14,748 clean）；
+    276 mirror supported；46,900 network edge features（35,130 edges），
+    129 in components；0 curated。
+  - Playwright 1440×1000：6 cards、50 rows、pager `1–50 of 62,287`；
+    preset `mirror_supported` + sort `annotation` → 276，首行 feature 1411
+    （CITRATE，cos 0.980，14 scans，6 pairs，4 edges/2 core），detail 全部表
+    有数据；`CITRATE` 搜索 17 行；`ms2` preset 4,319；0 console/page error，
+    无 demo link；390×844 详情打开前后均 `scrollWidth=clientWidth=390`
+    （内层 table wrapper 独立滚动），0 error。
+  - release bundle（`web-release-dist`）冒烟：Feature Explorer 6 cards/50 rows/
+    detail 3 表、0 error、无 legacy 内容。
+  - QA gated run 及其 jobs/workflow/steps/logs 已清理；原有 legacy run
+    `run-20261224-073708-e5e` 保留；8080 API 以最新 binary + dev `web-dist`
+    运行；QA 脚本/截图在 build root `qa-tools/feature-explorer-*` 与
+    `qa-tools/shots-redesign/feature-explorer-*.png`。
+- 残留 / 下一步：
+  - P1 未完成项：更深的 QC/pairing 逐步视图、过滤预设参数化（当前 QC 只评估
+    不删 feature）；`docs/feature-explorer-20261224.md` 记录边界与 API。
+  - assignment→consensus 是几何 lookup（可能被 tolerance 内多 feature 共享），
+    detail 已显式注明，不是新的唯一归属；后续可考虑显示共享/冲突提示。
+- 文档：新增 `docs/feature-explorer-20261224.md`；更新 `NEWS.md`、
+  `docs/roadmap.md`、`web/README.md`、`docs/live-workbench-20261224.md`、
+  `backend/README.md`。
+
 ## 2026-12-24 Demo/legacy 发行隔离（P0.2 follow-up）
 
 - 范围：落实用户明确要求——demo/legacy fixture 仅 dev/test/演示用，发行版

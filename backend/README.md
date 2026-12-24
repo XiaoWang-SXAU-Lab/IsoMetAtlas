@@ -384,8 +384,18 @@ the existing job builders and immutable RunDir artifacts.
   returns network summary, components, selected component nodes/directed
   edges, kind/status counts and a filtered/paginated edge table (core/strong
   first). Unknown component 404; missing artifacts `available:false`.
-- Tests: `internal/jobs/annotation_view_test.go` and API pipeline assertions;
-  browser QA in `docs/live-step-views-20261224.md`.
+- `GET /api/runs/{id}/features?polarity=&q=&preset=&annotation=&mirror=&network=&review=&sort=&min_detected=&offset=&limit=`
+  and `GET /api/runs/{id}/features/{index}?polarity=` serve the Feature
+  Explorer join: consensus rows + per-sample values, best-owner assignment
+  scans (10 ppm/5 s geometry lookup), isotope/mirror pairs, network
+  nodes/components/edges, latest library spectrum/compound candidates and
+  curation reviews. Search, evidence presets, explicit filters, sorting,
+  pagination and bounded detail lists; missing later-step artifacts produce
+  `available:false`/warnings rather than failures. Single-entry stamp cache.
+- Tests: `internal/jobs/feature_explorer_test.go`,
+  `internal/jobs/annotation_view_test.go`, and API pipeline assertions;
+  browser QA in `docs/feature-explorer-20261224.md` and
+  `docs/live-step-views-20261224.md`.
 
 ## Library matching, curation and export
 
@@ -464,8 +474,9 @@ that has already exited is ignored.
   curation review queue with auditable TSV library export, TDC q-value
   calibration, RT-model annotation, versioned multi-run library releases,
   and live annotation/network step views (MS2 mirrors + component graph),
-  plus the P0.1 gated workflow backend and P0.2 unified Live Workbench UI
-  (`#/workbench`). Release packaging must exclude demo/legacy data (TODO).
-- Still later: authentication/multi-tenancy, live QC/pairing step views,
-  independently benchmarked FDR/RT models, bulk review UX, and desktop
-  installers.
+  plus the P0.1 gated workflow backend, P0.2 unified Live Workbench UI
+  (`#/workbench`), release-edition demo isolation (`web-release-dist`), and
+  P1 Feature Explorer (`GET /api/runs/{id}/features[/{index}]`).
+- Still later: authentication/multi-tenancy, deeper QC/pairing step views,
+  parameterized filter presets, independently benchmarked FDR/RT models, bulk
+  review UX, and desktop installers.

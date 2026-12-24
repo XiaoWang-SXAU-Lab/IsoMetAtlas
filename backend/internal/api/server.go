@@ -55,6 +55,8 @@ func New(manager *jobs.Manager, webDir string) http.Handler {
 	mux.HandleFunc("GET /api/runs/{id}/annotation/candidate", s.runAnnotationCandidate)
 	mux.HandleFunc("GET /api/runs/{id}/network", s.runNetwork)
 	mux.HandleFunc("GET /api/runs/{id}/qc", s.runQC)
+	mux.HandleFunc("GET /api/runs/{id}/features", s.runFeatures)
+	mux.HandleFunc("GET /api/runs/{id}/features/{index}", s.runFeatureDetail)
 	mux.HandleFunc("POST /api/runs/{id}/library-match", s.runLibraryMatch)
 	mux.HandleFunc("GET /api/libraries", s.listLibraries)
 	mux.HandleFunc("GET /api/runs/{id}/library-candidates", s.listLibraryCandidates)
