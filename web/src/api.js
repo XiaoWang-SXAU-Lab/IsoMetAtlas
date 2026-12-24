@@ -54,6 +54,8 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+  deleteProject: (id) =>
+    request(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   listSamples: (projectId) => request(`/api/projects/${encodeURIComponent(projectId)}/samples`),
   registerSample: (projectId, payload) =>
     request(`/api/projects/${encodeURIComponent(projectId)}/samples`, {
@@ -87,6 +89,7 @@ export const api = {
     }),
   getRun: (id) => request(`/api/runs/${encodeURIComponent(id)}`),
   cancelRun: (id) => request(`/api/runs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+  deleteRun: (id) => request(`/api/runs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   retryRun: (id) => request(`/api/runs/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
   runJobs: (id) => request(`/api/runs/${encodeURIComponent(id)}/jobs`),
   getRunResults: (id) => request(`/api/runs/${encodeURIComponent(id)}/results`),

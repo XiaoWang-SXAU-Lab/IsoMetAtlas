@@ -49,10 +49,12 @@ const projectLoading = ref(false)
 const newProjectOpen = ref(false)
 const newProjectForm = reactive({ name: '', description: '' })
 const creatingProject = ref(false)
+const deletingProject = ref(false)
 
 const createOpen = ref(false)
 const createForm = reactive({ polarity: 'neg', reference_sample: '', workers: 2, threads: 2 })
 const creatingRun = ref(false)
+const deletingRun = ref(false)
 
 const selectedRunId = ref('')
 const workflow = ref(null)
@@ -286,6 +288,68 @@ async function createProject() {
     error.value = String(err?.message || err)
   } finally {
     creatingProject.value = false
+  }
+}
+
+async function deleteSelectedProject() {
+  clearMessages()
+  if (!project.value || deletingProject.value) return
+  const target = project.value
+  const message = `Delete project "${target.name}" and ALL its samples, runs, jobs, workflow state and artifacts? This cannot be undone. Immutable library releases are kept.`
+  if (typeof window !== 'undefined' && !window.confirm(message)) return
+  deletingProject.value = true
+  try {
+    const result = await api.deleteProject(target.id)
+    clearPoll()
+    writeStorage('isometatlas.workbench.project', '')
+    writeStorage('isometatlas.workbench.run', '')
+    selectedProjectId.value = ''
+    selectedRunId.value = ''
+    project.value = null
+    samples.value = []
+    runs.value = []
+    workflow.value = null
+    workflowRun.value = null
+    focusedStepKey.value = ''
+    runJobs.value = []
+    results.value = null
+    await Promise.all([loadProjects(), loadSupportData()])
+    if (projects.value.length) {
+      await selectProject(projects.value[0].id)
+    }
+    notice.value = `Deleted project "${result.project_name || target.name}" (${result.runs_deleted} run${result.runs_deleted === 1 ? '' : 's'}, ${result.jobs_deleted} job${result.jobs_deleted === 1 ? '' : 's'}).`
+  } catch (err) {
+    error.value = String(err?.message || err)
+  } finally {
+    deletingProject.value = false
+  }
+}
+
+async function deleteSelectedRun() {
+  clearMessages()
+  if (!selectedRunId.value || deletingRun.value) return
+  const runId = selectedRunId.value
+  const message = `Delete analysis "${runId}" and its run directory, jobs, workflow state and curation reviews? This cannot be undone. Immutable library releases are kept.`
+  if (typeof window !== 'undefined' && !window.confirm(message)) return
+  deletingRun.value = true
+  try {
+    const result = await api.deleteRun(runId)
+    clearPoll()
+    writeStorage('isometatlas.workbench.run', '')
+    selectedRunId.value = ''
+    workflow.value = null
+    workflowRun.value = null
+    focusedStepKey.value = ''
+    runJobs.value = []
+    results.value = null
+    await loadProjectData(true)
+    const nextRun = gatedRuns.value[0]?.id || ''
+    if (nextRun) await selectRun(nextRun)
+    notice.value = `Deleted analysis ${runId} (${result.jobs_deleted} job${result.jobs_deleted === 1 ? '' : 's'}, ${result.referencing_releases} referencing release${result.referencing_releases === 1 ? '' : 's'} kept).`
+  } catch (err) {
+    error.value = String(err?.message || err)
+  } finally {
+    deletingRun.value = false
   }
 }
 
@@ -836,9 +900,14 @@ watch(actor, (value) => writeStorage('isometatlas.workbench.actor', value))
               <option value="">Select project…</option>
               <option v-for="entry in projects" :key="entry.id" :value="entry.id">{{ entry.name }}</option>
             </select>
-            <button class="side-link" type="button" @click="newProjectOpen = !newProjectOpen">
-              <PhPlus :size="12" weight="bold" aria-hidden="true" /> {{ newProjectOpen ? 'Close new project' : 'New project' }}
-            </button>
+            <div class="side-action-row">
+              <button class="side-link" type="button" @click="newProjectOpen = !newProjectOpen">
+                <PhPlus :size="12" weight="bold" aria-hidden="true" /> {{ newProjectOpen ? 'Close new project' : 'New project' }}
+              </button>
+              <button v-if="project" class="side-link danger-link" type="button" :disabled="deletingProject" @click="deleteSelectedProject">
+                {{ deletingProject ? 'Deleting project…' : 'Delete project' }}
+              </button>
+            </div>
             <form v-if="newProjectOpen" class="side-form" @submit.prevent="createProject">
               <label class="field">
                 <span class="field-label">Project name</span>
@@ -867,9 +936,14 @@ watch(actor, (value) => writeStorage('isometatlas.workbench.actor', value))
                   {{ entry.id.slice(0, 22) }}… · {{ stepStateLabel(entry.status) }}
                 </option>
               </select>
-              <button class="side-link" type="button" @click="createOpen = !createOpen">
-                <PhPlus :size="12" weight="bold" aria-hidden="true" /> {{ createOpen ? 'Close new analysis' : 'New gated analysis' }}
-              </button>
+              <div class="side-action-row">
+                <button class="side-link" type="button" @click="createOpen = !createOpen">
+                  <PhPlus :size="12" weight="bold" aria-hidden="true" /> {{ createOpen ? 'Close new analysis' : 'New gated analysis' }}
+                </button>
+                <button v-if="selectedRunId" class="side-link danger-link" type="button" :disabled="deletingRun || isRunning" :title="isRunning ? 'Cancel the running step before deleting' : 'Delete this analysis'" @click="deleteSelectedRun">
+                  {{ deletingRun ? 'Deleting analysis…' : 'Delete analysis' }}
+                </button>
+              </div>
               <form v-if="showCreateForm" class="side-form" @submit.prevent="createGated">
                 <label class="field">
                   <span class="field-label">Polarity</span>
@@ -1351,6 +1425,10 @@ watch(actor, (value) => writeStorage('isometatlas.workbench.actor', value))
 .side-hint code, .side-meta code { font-family: var(--font-mono); font-size: 9px; }
 .side-locked { padding: 6px 7px; border: 1px solid #fde68a; border-radius: 6px; background: var(--warning-soft); color: var(--warning); font-size: 9.5px; line-height: 1.45; }
 .side-link { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; padding: 0; border: 0; background: none; color: var(--color-secondary); font-size: 10px; font-weight: 600; cursor: pointer; }
+.side-link.danger-link { color: var(--danger); }
+.side-link.danger-link:hover { text-decoration: underline; }
+.side-link:disabled { opacity: 0.55; cursor: not-allowed; text-decoration: none; }
+.side-action-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .side-form { display: flex; flex-direction: column; gap: 7px; padding-top: 6px; border-top: 1px dashed var(--line); }
 .side-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .side-group { margin-top: 2px; color: var(--ink-soft); font-size: 9px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }

@@ -12,9 +12,11 @@ UI; the old precomputed reference workspace (`#/step/:id`) is explicitly marked
 - **Topbar**: brand/home, `Live · gated` badge, API health + refresh, Overview
   link (no legacy demo link; dev builds reach the demo from the homepage).
 - **Sidebar**:
-  - Project selector + inline new project form.
+  - Project selector + inline new project form + **Delete project** (confirm;
+    removes all project runs/samples/artifacts; immutable releases kept).
   - Analysis (gated run) selector + inline new gated analysis form (polarity,
-    reference sample, workers, threads).
+    reference sample, workers, threads) + **Delete analysis** (confirm;
+    disabled while running).
   - Current step status, run/revision/attempt, lock/stale reasons.
   - Step parameters for the focused step (features/consensus, association,
     isotope + mirror, network, annotation library/RT model/polarity).

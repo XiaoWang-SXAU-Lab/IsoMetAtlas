@@ -1,5 +1,63 @@
 # 开发交接 · 2026-12-02
 
+## 2026-12-24 P2：项目/run 删除 API + UI
+
+- 范围：支持安全删除单个 analysis run 或整个 project（DB 行 + 受管目录/日志），
+  Live Workbench 侧栏提供确认式删除入口。
+- 后端：
+  - `DELETE /api/runs/{id}`（`Manager.DeleteRun`）：删除 run 目录、job logs、
+    `workflow_events/workflow_steps/workflow_runs/library_reviews/jobs(run_id)/
+    runs(id)`；返回 `{deleted, run_id, run_dir_removed, jobs_deleted,
+    referencing_releases}`。
+  - `DELETE /api/projects/{id}`（`Manager.DeleteProject`）：先 preflight 校验
+    所有 run 的 active blockers 与路径，再删除所有 run 目录/logs + 项目目录
+    `projects/<id>/`（含 mzml 拷贝）并事务删除 runs/jobs/samples/projects 行；
+    返回 `{deleted, project_id, project_name, runs_deleted, jobs_deleted,
+    referencing_releases}`。
+  - 保护：run.status queued/running、jobs queued/running、workflow step
+    running、manager cancels 中的 run 一律 409；路径必须 resolve 后位于
+    `--data-dir` 内且不等于 data root（symlink 解析），否则 409 且不删任何东西；
+    未知 run/project 404；文件删除失败时不删 DB 行；所有行删除用单事务
+    （SQLite + PostgreSQL `s.q` placeholder 适配）。
+  - 不修改/不删除不可变 `library_releases`，仅在响应中计数
+    `referencing_releases`。
+  - 新 `store_delete.go`（`DeleteRunRecords` / `DeleteProjectRecords`）+
+    `deletion.go` + `deletion_test.go`；`workflow_api_test.go` 末尾新增
+    DELETE run/child/project + 404 断言。
+- 前端：
+  - `LiveWorkbench.vue` 侧栏 Project block: `New project` 旁 `Delete project`；
+    Analysis block: `New gated analysis` 旁 `Delete analysis`（running 时
+    disabled + title）；均为红色 `.danger-link`；`window.confirm` 明确提示删除
+    samples/runs/jobs/workflow/artifacts 且保留 immutable releases。
+  - 删除 run 后清 storage/workflow、重载项目、选下一个 gated run（或空）、
+    notice `Deleted analysis ... (N jobs, M referencing releases kept)`；删除
+    project 后清 storage、重载 projects、选第一个剩余项目，notice
+    `Deleted project "<name>" (N runs, M jobs)`；API 错误（如 active job）走
+    现有 error banner。
+  - `api.js` 新增 `deleteProject` / `deleteRun`。
+- 验证（本机 macOS build root）：
+  - `go test ./...` / `go vet ./...` pass；`bash web/build.sh`：26 tests pass，
+    dev+release build + release isolation scan OK。
+  - 单测覆盖：run 删除清目录/log/workflow/review/job 且保留 project 与
+    release；running job / running workflow step 409 且保留文件/行；data-dir 外
+    路径拒绝且外部文件保留；project 删除清 2 runs + sample + projectDir、
+    保留 release、未知 id 404；API 测试 DELETE old/child run/project + 404。
+  - 真实浏览器 QA（临时项目 `Delete QA project` 2 样本 + gated run，经 API
+    创建、Playwright 1440×1000 在 UI 删除）：确认弹窗文案捕获；Delete
+    analysis→notice/run 404/run 目录删除/run selector 清空/链接隐藏；Delete
+    project→notice/project 404/project 目录删除/UI 回到 `Native OpenMS 4-run
+    demo`；0 console/page error；390×844 `scrollWidth=clientWidth=390`、
+    Delete project 可见、0 error；QA 后 API 仅剩原 demo project + legacy run。
+  - QA 脚本/截图：`qa-tools/delete-ui-*.mjs`、`delete-ui.out`、
+    `shots-redesign/delete-{buttons-1440,after-1440,mobile-390}.png`。
+  - 8080 API 运行最新 binary + dev `web-dist`（PID 3928）；临时 QA 项目已由 UI
+    删除，无残留。
+- 文档：新增 `docs/project-run-deletion-20261224.md`；更新 NEWS/roadmap/
+  backend+web README/live-workbench doc。
+- 下一步（P2 剩余）：桌面安装包（用 `web-release-dist`，macOS dmg）、
+  PostgreSQL compose 实际 build/up 验证（当前 colima/docker daemon 未运行）、
+  auth/多租户、AI 摘要占位、独立 benchmark FDR/RT 模型、bulk review UX。
+
 ## 2026-12-24 P2：确定性 audit/review pack 导出
 
 - 范围：新增可下载、可复现的 run 审计/复核 ZIP 包，并提供 Live Workbench

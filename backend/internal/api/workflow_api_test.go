@@ -305,4 +305,29 @@ func TestWorkflowGatedRunAPI(t *testing.T) {
 	if status, _ := doJSONRequest(t, "POST", ts.URL+"/api/runs/"+runID+"/retry", nil); status != 409 {
 		t.Fatalf("expected 409 for legacy retry on gated run, got %d", status)
 	}
+	// Delete endpoints: old run, child run, then the project itself.
+	status, deletedRun := doJSONRequest(t, "DELETE", ts.URL+"/api/runs/"+runID, nil)
+	if status != 200 || deletedRun["deleted"] != runID {
+		t.Fatalf("delete run failed: %d %v", status, deletedRun)
+	}
+	if status, _ := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID, nil); status != 404 {
+		t.Fatalf("deleted run should be 404, got %d", status)
+	}
+	if status, _ := doJSONRequest(t, "DELETE", ts.URL+"/api/runs/run-missing", nil); status != 404 {
+		t.Fatalf("expected 404 deleting unknown run, got %d", status)
+	}
+	childID := child["run_id"].(string)
+	if status, deletedChild := doJSONRequest(t, "DELETE", ts.URL+"/api/runs/"+childID, nil); status != 200 || deletedChild["deleted"] != childID {
+		t.Fatalf("delete child run failed: %d %v", status, deletedChild)
+	}
+	status, deletedProject := doJSONRequest(t, "DELETE", ts.URL+"/api/projects/"+projectID, nil)
+	if status != 200 || deletedProject["deleted"] != projectID || deletedProject["runs_deleted"].(float64) != 0 {
+		t.Fatalf("delete project failed: %d %v", status, deletedProject)
+	}
+	if status, _ := doJSONRequest(t, "GET", ts.URL+"/api/projects/"+projectID, nil); status != 404 {
+		t.Fatalf("deleted project should be 404, got %d", status)
+	}
+	if status, _ := doJSONRequest(t, "DELETE", ts.URL+"/api/projects/"+projectID, nil); status != 404 {
+		t.Fatalf("expected 404 deleting unknown project, got %d", status)
+	}
 }

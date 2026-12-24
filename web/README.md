@@ -212,6 +212,11 @@ workbench topbar and directly at `#/backend` (aliases `#/live`, `#/projects`).
   pair-status / mirror-status filters, reset, 50-row pagination and a table
   with cosine/matched fraction/shift/sample-scan/flags. Supported mirror rows
   sort first; missing mirror artifacts show a warning instead of fake zeros.
+- **delete controls**: sidebar **Delete analysis** (selected gated run;
+  disabled while a step is running) and **Delete project** links require
+  confirmation, call `DELETE /api/runs/{id}` / `DELETE /api/projects/{id}`,
+  then reload selections and show notices; active jobs block deletion with an
+  API error banner.
 - **review pack export**: step header card **Review pack** link downloads
   `GET /api/runs/{id}/review-pack` (deterministic ZIP with manifest/checksums,
   summary.md, run/workflow/jobs/results/qc/features/pairing/curation/releases).

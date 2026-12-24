@@ -6,6 +6,15 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
 
 ### Added
 
+- **Project and run deletion (P2)** (2026-12-24): new `DELETE /api/runs/{id}`
+  and `DELETE /api/projects/{id}` remove managed run/project directories, job
+  logs and persisted run/job/workflow/review/sample rows in a transaction;
+  active jobs/steps block deletion with 409, paths outside `--data-dir` are
+  refused, and immutable library releases are kept (response reports
+  `referencing_releases`). Live Workbench sidebar adds **Delete analysis** and
+  **Delete project** links with confirmation dialogs, selection fallback and
+  notices. Verified by Go unit/API tests and real browser QA at 1440/390 px;
+  docs `docs/project-run-deletion-20261224.md`.
 - **Deterministic audit/review pack export (P2)** (2026-12-24): new
   `GET /api/runs/{id}/review-pack` returns a deterministic ZIP
   (`isometatlas-review-pack-<run_id>.zip`) containing README, manifest

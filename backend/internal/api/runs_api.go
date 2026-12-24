@@ -71,6 +71,15 @@ func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "cancellation requested"})
 }
 
+func (s *Server) deleteRun(w http.ResponseWriter, r *http.Request) {
+	result, err := s.manager.DeleteRun(r.PathValue("id"))
+	if err != nil {
+		writeMappedError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (s *Server) retryRun(w http.ResponseWriter, r *http.Request) {
 	run, err := s.manager.RetryRun(r.PathValue("id"))
 	if err != nil {

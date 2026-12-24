@@ -74,6 +74,15 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, project)
 }
 
+func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
+	result, err := s.manager.DeleteProject(r.PathValue("id"))
+	if err != nil {
+		writeMappedError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (s *Server) listSamples(w http.ResponseWriter, r *http.Request) {
 	samples, err := s.manager.ListSamples(r.PathValue("id"))
 	if err != nil {

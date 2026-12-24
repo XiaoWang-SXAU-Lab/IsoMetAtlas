@@ -239,6 +239,13 @@ Acceptance criteria:
       byte-identical repeat downloads; Live Workbench header **Review pack**
       download link; Go unit/API tests, real legacy + gated QA checksum/browser
       verification (`docs/review-pack-20261224.md`);
+- [x] project/run deletion UI + API (P2, 2026-12-24):
+      `DELETE /api/runs/{id}` / `DELETE /api/projects/{id}` with active
+      job/step 409 guards, managed-data-dir path safety, transactional row
+      deletion, run/project directory + log cleanup, immutable releases kept;
+      Live Workbench **Delete analysis** / **Delete project** links with
+      confirm dialogs and selection fallback; Go unit/API tests + 1440/390 px
+      browser QA (`docs/project-run-deletion-20261224.md`);
 - [x] live feature-network and annotation step views with ECharts
       (2026-12-24: `GET /api/runs/{id}/annotation`,
       `GET /api/runs/{id}/annotation/candidate` with real mzML MS2 mirror

@@ -373,6 +373,12 @@ the existing job builders and immutable RunDir artifacts.
   no wall-clock field; repeated downloads byte-identical; gated and legacy
   runs supported. UI: **Review pack** link in the Live Workbench step header
   card. Details: `docs/review-pack-20261224.md`.
+- `DELETE /api/runs/{id}` and `DELETE /api/projects/{id}`: remove managed
+  run/project directories, job logs and persisted rows in a transaction.
+  Active jobs/running steps return 409; paths outside `--data-dir` are
+  refused; immutable library releases are kept and counted in
+  `referencing_releases`. UI: sidebar **Delete analysis** / **Delete project**
+  with confirm dialogs. Details: `docs/project-run-deletion-20261224.md`.
 - Step output hashes recursively hash artifact files (path/size/SHA-256);
   input hash combines prior approved output hashes; revisions create a new
   run directory and rerun steps (design approval inherited only when the
@@ -496,10 +502,11 @@ that has already exited is ignored.
   and live annotation/network step views (MS2 mirrors + component graph),
   plus the P0.1 gated workflow backend, P0.2 unified Live Workbench UI
   (`#/workbench`), release-edition demo isolation (`web-release-dist`),
-  P1 Feature Explorer (`GET /api/runs/{id}/features[/{index}]`), and P1
+  P1 Feature Explorer (`GET /api/runs/{id}/features[/{index}]`), P1
   parameterized QC filter presets + pairing evidence view
-  (`docs/qc-filter-and-pairing-20261224.md`).
-- Still later (P2): authentication/multi-tenancy, deterministic audit/review
-  pack export, AI summary placeholder, independently benchmarked FDR/RT
-  models, bulk review UX, desktop installers and PostgreSQL compose build/up
-  verification.
+  (`docs/qc-filter-and-pairing-20261224.md`), deterministic review pack
+  (`docs/review-pack-20261224.md`) and project/run deletion
+  (`docs/project-run-deletion-20261224.md`).
+- Still later (P2): authentication/multi-tenancy, AI summary placeholder,
+  independently benchmarked FDR/RT models, bulk review UX, desktop installers
+  and PostgreSQL compose build/up verification.
