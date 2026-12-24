@@ -9,6 +9,7 @@ import NewProjectDialog from './components/NewProjectDialog.vue'
 import ToastStack from './components/ToastStack.vue'
 import FigureViewer from './components/charts/FigureViewer.vue'
 import HomeView from './home/HomeView.vue'
+import AuthGate from './components/AuthGate.vue'
 import LiveWorkbench from './workbench/LiveWorkbench.vue'
 import RealInitView from './steps/real/RealInitView.vue'
 import RealPeakView from './steps/real/RealPeakView.vue'
@@ -149,7 +150,9 @@ onBeforeUnmount(() => {
     @open-workbench="openWorkbench"
   />
 
-  <LiveWorkbench v-else-if="route === 'live'" />
+  <AuthGate v-else-if="route === 'live'">
+    <LiveWorkbench />
+  </AuthGate>
 
   <div v-else class="app-frame">
       <a class="skip-link" href="#main-content">Skip to results</a>

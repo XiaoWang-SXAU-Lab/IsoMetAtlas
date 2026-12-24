@@ -6,6 +6,17 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
 
 ### Added
 
+- **Optional API token authentication** (2026-12-25): `--api-token` /
+  `ISOMETATLAS_API_TOKEN` enables auth on `/api/*` except `/api/health` and
+  `/api/auth/*`: `Authorization: Bearer <token>` or HttpOnly
+  `isometatlas_session` cookie (30-day in-memory session, `SameSite=Strict`,
+  `HttpOnly`, `Secure` with TLS) created by `POST /api/auth/login`; logout
+  deletes the session. `AuthGate.vue` wraps Live Workbench in dev + release
+  builds with token gate/sign-out; CORS allows Authorization + credentials;
+  deploy entrypoint/compose and macOS launcher pass the env through optionally.
+  Verified by Go auth/CORS tests, web build, real browser 1440/390 QA, and a
+  packaged `.app` token-env smoke (`docs/auth-token-20261225.md`). Single
+  shared secret — not multi-tenancy.
 - **Bulk curation actions (P2)** (2026-12-24): new
   `POST /api/runs/{id}/curation/bulk` upserts up to 500 accept/reject/defer
   reviews for one polarity/type with shared note/reviewer in a single DB

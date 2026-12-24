@@ -1,5 +1,6 @@
 <script setup>
 import { onBeforeUnmount, onMounted } from 'vue'
+import AuthGate from '../components/AuthGate.vue'
 import LiveWorkbench from '../workbench/LiveWorkbench.vue'
 
 // Release edition: the Live Workbench is the only route. Legacy demo links
@@ -25,5 +26,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <LiveWorkbench />
+  <AuthGate>
+    <LiveWorkbench />
+  </AuthGate>
 </template>

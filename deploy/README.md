@@ -37,5 +37,12 @@ PostgreSQL volume. Default credentials are `isometatlas`/`isometatlas`; override
 - PostgreSQL schema is created/migrated automatically on startup.
 - The previous OpenMS-only sidecar service was replaced by the native OpenMS
   mount; Docker-mode OpenMS inside the API container is not enabled by default.
-- Authentication/multi-tenancy are not part of this milestone; expose the API
-  only on trusted networks.
+- Local desktop/trusted-network use needs no token (`--api-token` empty).
+  For a shared server set `ISOMETATLAS_API_TOKEN` (or `--api-token`) to a long
+  random secret: all `/api/*` business endpoints then require either a
+  `Authorization: Bearer <token>` header or a session cookie obtained from
+  `POST /api/auth/login {token}` in the UI; `/api/health` stays public and the
+  shell loads to show the token gate. Sessions live in memory and expire after
+  30 days. This is a single shared secret (authentication), not multi-tenancy
+  or per-user authorization; terminate TLS at the proxy when exposing it.
+  See `../docs/auth-token-20261225.md`.

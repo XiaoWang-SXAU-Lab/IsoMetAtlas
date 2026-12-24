@@ -1,5 +1,55 @@
 # 开发交接 · 2026-12-02
 
+## 2026-12-25 可选 API token 认证（单共享密钥，非多租户）
+
+- 后端 `backend/internal/api/auth.go` + `server.go`：
+  - `api.New(manager, webDir, api.Options{APIToken: token})`；CLI `--api-token`
+    / env `ISOMETATLAS_API_TOKEN`，空值保持本机/受信网络无认证默认行为。
+  - 开启后 public：静态壳 `/` + `/api/health` + `/api/auth/status` +
+    `/api/auth/login` + `/api/auth/logout`；其余 `/api/*` 需
+    `Authorization: Bearer <token>` 或登录生成的 `isometatlas_session`
+    cookie；无效返回 401 + `WWW-Authenticate: Bearer`。
+  - 登录：token 用 SHA-256 + `subtle.ConstantTimeCompare` 比较；成功生成
+    32 字节随机 hex session（内存 map，30 天 TTL，重启失效；登录时清理过期），
+    设置 HttpOnly + SameSite=Strict + Path=/ cookie，检测 TLS 或
+    `X-Forwarded-Proto: https` 时加 Secure；错误 token 401 `invalid API
+    token`；空 token 401；坏 JSON 400。Logout 删除服务端 session + 清 cookie。
+  - CORS localhost:5173 现在允许 `Authorization` 和
+    `Access-Control-Allow-Credentials: true`；OPTIONS 在 auth 之前（cors 外层）。
+- 前端 `web/src/components/AuthGate.vue`：包装 App.vue 的 live 路由与
+  ReleaseApp.vue 的 LiveWorkbench；onMounted `GET /api/auth/status`；需要
+  认证且无 session 显示 token gate（password input、空时 Continue 禁用、
+  错误显示 `invalid API token`）；成功后不存 token、清空输入；开启认证时右下角
+  浮出 Sign out；失败/网络错误有 Retry；`api.js` 加 `credentials:'include'` +
+  `authStatus/login/logout`。
+- 部署集成：`deploy/entrypoint.sh` 非空 `ISOMETATLAS_API_TOKEN` 加
+  `--api-token`；`deploy/docker-compose.yml` 透传 env；`packaging/macos/launcher.sh`
+  用 `set --` 透传可选 token（空=无认证）；deploy/backend/web README 更新。
+- 测试：`auth_test.go`（默认 disabled、保护/公开路由、401 challenge、错/空
+  token、Bearer、cookie 属性、cookie session CRUD、logout 后旧 cookie 失效、
+  CORS preflight credentials+Authorization）；`go test ./...`、`go vet ./...`
+  通过；`bash web/build.sh` 26 tests pass，dev+release 构建与 isolation 扫描通过。
+- 真实 QA（`--api-token qa-token-2026`，18081，临时空 data dir）：
+  curl 无 token 401/`authentication required`，Bearer 200；1440 浏览器
+  gate heading `IsoMetAtlas requires an API token`、无 sidebar、空 token
+  Continue disabled；错误 token 显示 `invalid API token`；正确 token 后
+  sidebar+Sign out，cookie `isometatlas_session` len 64
+  httpOnly/SameSite Strict/Path=/，body 不含 token，/api/projects 200；
+  reload 保持登录；Sign out 后回 gate + 401；错误 token 产生 2 条预期
+  Chrome 401 resource console 条目，无 page error；390 gate
+  `scrollWidth=clientWidth=390`、card 362、input 12px、0 error；
+  QA script/output/shots：`qa-tools/auth-ui.mjs`、`auth-ui.out`、
+  `shots-redesign/auth-login-{1440,mobile-390}.png`、`auth-workbench-1440.png`；
+  QA 临时目录和 API 已清理。
+- 文档 `docs/auth-token-20261225.md`；更新 NEWS/roadmap/HANDOFF/
+  deploy README/web README/backend README；打包 app 已用 auth 后 binary/web +
+  新 launcher 重建（app 327 MB / DMG 121 MB），带
+  `ISOMETATLAS_API_TOKEN=packaged-token-2026` headless 冒烟：无 token projects
+  401、Bearer 200、auth status required/not authenticated、`/` 200 且 bundle
+  含 gate 文案；SIGTERM 后端口释放、临时目录删除。
+- 边界：这是单一共享密钥认证，不是多租户/用户账户/RBAC/OIDC；无速率限制/
+  session 持久化；桌面默认仍无 token；TLS 由反向代理负责，公网需 HTTPS。
+
 ## 2026-12-24 P2：bulk curation UX + macOS .app/DMG 打包
 
 - **Bulk curation UX**：

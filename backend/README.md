@@ -433,6 +433,11 @@ the existing job builders and immutable RunDir artifacts.
   `library-match-summary.json` (schema 1.2 with TDC q-values and RT status).
 - `GET /api/libraries` returns configured library folders from
   `--library-dir`.
+- **optional auth**: `--api-token` / `ISOMETATLAS_API_TOKEN` enables bearer
+  token or HttpOnly session-cookie auth on `/api/*` except `/api/health` and
+  `/api/auth/{status,login,logout}`. Login creates an in-memory session
+  (30-day TTL, `Secure` when TLS is detected); logout deletes it. Empty token
+  disables auth. Not multi-tenancy; see `docs/auth-token-20261225.md`.
 - **library curation**: `POST /api/runs/{id}/curation/bulk` upserts 1..500
   reviews for one polarity/candidate_type/decision with shared note/reviewer in
   one transaction; duplicate candidate keys and invalid items are rejected

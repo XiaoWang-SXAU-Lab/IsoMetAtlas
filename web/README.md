@@ -212,6 +212,13 @@ workbench topbar and directly at `#/backend` (aliases `#/live`, `#/projects`).
   pair-status / mirror-status filters, reset, 50-row pagination and a table
   with cosine/matched fraction/shift/sample-scan/flags. Supported mirror rows
   sort first; missing mirror artifacts show a warning instead of fake zeros.
+- **optional API token auth**: set `--api-token` / `ISOMETATLAS_API_TOKEN`
+  to require auth on `/api/*` except `/api/health` and `/api/auth/*`.
+  Requests authenticate with `Authorization: Bearer <token>` or the HttpOnly
+  `isometatlas_session` cookie created by `POST /api/auth/login`; the UI token
+  gate (`AuthGate.vue`) handles login/sign-out. Empty token keeps local/trusted
+  behavior. Single shared secret, not multi-tenancy/TLS termination; see
+  `docs/auth-token-20261225.md`.
 - **bulk curation actions** (`LiveLibraryReview.vue`): row + page checkboxes
   and a bulk bar (select page, shared note, accept/reject/defer selected,
   clear) call `POST /api/runs/{id}/curation/bulk` and update row states/counts

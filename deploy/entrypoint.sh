@@ -10,6 +10,9 @@ set -- /app/bin/isometatlas-api \
 if [ -n "${ISOMETATLAS_DATABASE_URL:-}" ]; then
   set -- "$@" --db-url "${ISOMETATLAS_DATABASE_URL}"
 fi
+if [ -n "${ISOMETATLAS_API_TOKEN:-}" ]; then
+  set -- "$@" --api-token "${ISOMETATLAS_API_TOKEN}"
+fi
 if [ -x /opt/openms/bin/FeatureFinderMetabo ]; then
   set -- "$@" --openms-root /opt/openms
 fi

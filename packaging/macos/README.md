@@ -25,7 +25,9 @@ OpenMS mode on `127.0.0.1:18765` (override `ISOMETATLAS_DESKTOP_PORT`), uses
 `~/Library/Application Support/IsoMetAtlas` as the default empty data dir with
 an empty `libraries/` folder, opens the browser (disable with
 `ISOMETATLAS_NO_BROWSER=1`), logs to `<data-dir>/api.log`, and stops the API on
-exit.
+exit. Default desktop auth is disabled; if `ISOMETATLAS_API_TOKEN` is set in
+the launch environment the launcher passes `--api-token` and the UI shows the
+token gate (`docs/auth-token-20261225.md`).
 
 ## Bundle layout
 

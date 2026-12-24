@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"isometatlas/backend/internal/jobs"
 )
@@ -15,12 +16,20 @@ import (
 type Server struct {
 	manager *jobs.Manager
 	webDir  string
+	auth    *authState
 }
 
-func New(manager *jobs.Manager, webDir string) http.Handler {
-	s := &Server{manager: manager, webDir: webDir}
+func New(manager *jobs.Manager, webDir string, options ...Options) http.Handler {
+	var opts Options
+	if len(options) > 0 {
+		opts = options[0]
+	}
+	s := &Server{manager: manager, webDir: webDir, auth: newAuthState(opts.APIToken)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.health)
+	mux.HandleFunc("GET /api/auth/status", s.authStatus)
+	mux.HandleFunc("POST /api/auth/login", s.authLogin)
+	mux.HandleFunc("POST /api/auth/logout", s.authLogout)
 	mux.HandleFunc("GET /api/jobs", s.listJobs)
 	mux.HandleFunc("POST /api/jobs", s.createJob)
 	mux.HandleFunc("GET /api/jobs/{id}", s.getJob)
@@ -81,7 +90,68 @@ func New(manager *jobs.Manager, webDir string) http.Handler {
 	mux.HandleFunc("GET /api/jobs/{id}/tables", s.listTables)
 	mux.HandleFunc("GET /api/jobs/{id}/table", s.getTable)
 	mux.Handle("/", s.staticHandler())
-	return cors(mux)
+	return cors(s.auth.middleware(mux))
+}
+
+func (s *Server) authStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]bool{
+		"auth_required": s.auth.required(),
+		"authenticated": s.auth.validRequest(r),
+	})
+}
+
+func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Token string `json:"token"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if !s.auth.required() {
+		writeJSON(w, http.StatusOK, map[string]bool{
+			"auth_required": false,
+			"authenticated": true,
+		})
+		return
+	}
+	if !s.auth.tokenMatches(req.Token) {
+		writeError(w, http.StatusUnauthorized, "invalid API token")
+		return
+	}
+	session, err := s.auth.createSession()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not create session")
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     authSessionCookie,
+		Value:    session,
+		Path:     "/",
+		MaxAge:   int(authSessionTTL / time.Second),
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+		Secure:   r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
+	})
+	writeJSON(w, http.StatusOK, map[string]bool{
+		"auth_required": true,
+		"authenticated": true,
+	})
+}
+
+func (s *Server) authLogout(w http.ResponseWriter, r *http.Request) {
+	if cookie, err := r.Cookie(authSessionCookie); err == nil {
+		s.auth.deleteSession(cookie.Value)
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     authSessionCookie,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+		Secure:   r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
+	})
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
@@ -268,8 +338,9 @@ func cors(next http.Handler) http.Handler {
 		if origin == "http://localhost:5173" || origin == "http://127.0.0.1:5173" {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)

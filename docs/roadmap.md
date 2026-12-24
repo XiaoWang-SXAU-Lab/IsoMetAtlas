@@ -246,6 +246,14 @@ Acceptance criteria:
       Live Workbench **Delete analysis** / **Delete project** links with
       confirm dialogs and selection fallback; Go unit/API tests + 1440/390 px
       browser QA (`docs/project-run-deletion-20261224.md`);
+- [x] optional API token authentication (2026-12-25): `--api-token` /
+      `ISOMETATLAS_API_TOKEN` optional shared-secret gate for `/api/*` (except
+      health/auth), Bearer header or HttpOnly SameSite=Strict 30-day in-memory
+      session cookie via `/api/auth/login`, status/logout endpoints, CORS
+      credentials/Authorization, `AuthGate.vue` token gate + Sign out wrapping
+      Live Workbench in dev and release builds, deploy/desktop env pass-through;
+      Go/CORS tests + 1440/390 browser QA (`docs/auth-token-20261225.md`). Single
+      shared secret only; multi-tenancy/RBAC/OIDC remain deferred;
 - [x] bulk curation UX (P2, 2026-12-24): `POST /api/runs/{id}/curation/bulk`
       (1..500 items, one polarity/type/decision/note/reviewer, validation,
       transactional batch upsert) + `LiveLibraryReview.vue` row/page checkboxes

@@ -16,15 +16,18 @@ HOST="127.0.0.1"
 mkdir -p "$DATA_DIR" "$LIBRARY_DIR"
 LOG_PATH="$DATA_DIR/api.log"
 
-"$API" \
+set -- "$API" \
   --addr "$HOST:$PORT" \
   --data-dir "$DATA_DIR" \
   --openms-root "$RESOURCES/openms" \
   --engine-bin "$ENGINE" \
   --web-dir "$RESOURCES/web-dist" \
   --configs-dir "$RESOURCES/configs" \
-  --library-dir "$LIBRARY_DIR" \
-  >"$LOG_PATH" 2>&1 &
+  --library-dir "$LIBRARY_DIR"
+if [ -n "${ISOMETATLAS_API_TOKEN:-}" ]; then
+  set -- "$@" --api-token "$ISOMETATLAS_API_TOKEN"
+fi
+"$@" >"$LOG_PATH" 2>&1 &
 API_PID=$!
 
 cleanup() {

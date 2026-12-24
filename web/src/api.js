@@ -5,7 +5,11 @@ async function request(path, options = {}) {
   const headers = isForm
     ? { ...(options.headers || {}) }
     : { 'Content-Type': 'application/json', ...(options.headers || {}) }
-  const res = await fetch(`${base}${path}`, { ...options, headers })
+  const res = await fetch(`${base}${path}`, {
+    ...options,
+    credentials: options.credentials || 'include',
+    headers,
+  })
   const text = await res.text()
   let body = null
   try {
@@ -31,6 +35,10 @@ function queryString(params) {
 
 export const api = {
   health: () => request('/api/health'),
+  authStatus: () => request('/api/auth/status'),
+  login: (token) =>
+    request('/api/auth/login', { method: 'POST', body: JSON.stringify({ token }) }),
+  logout: () => request('/api/auth/logout', { method: 'POST' }),
   listJobs: (params) => request(`/api/jobs${queryString(params)}`),
   getJob: (id) => request(`/api/jobs/${encodeURIComponent(id)}`),
   createJob: (payload) =>

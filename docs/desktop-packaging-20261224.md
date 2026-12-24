@@ -76,6 +76,8 @@ IsoMetAtlas.app/
   `ISOMETATLAS_LIBRARY_DIR`);
 - polls `/api/health` until ready, opens `http://127.0.0.1:18765/` in the
   default browser (disable with `ISOMETATLAS_NO_BROWSER=1` for QA);
+  optionally passes `--api-token "$ISOMETATLAS_API_TOKEN"` when that env var is
+  set (token gate UI appears; default unset = no auth);
 - traps EXIT/INT/TERM to kill the API child and waits on it.
 
 ## Verification (2026-12-24, osx-arm64)
