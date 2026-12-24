@@ -20,6 +20,7 @@ func TestBuildLibraryMatchJob(t *testing.T) {
 		"include_predicted":         true,
 		"include_no_ms2":            true,
 		"assignment_rt_tol_seconds": float64(2.5),
+		"rt_model":                  "releases/rel-1/rt-model.tsv",
 	}, "imat-engine")
 	if err != nil {
 		t.Fatal(err)
@@ -40,12 +41,13 @@ func TestBuildLibraryMatchJob(t *testing.T) {
 		"--include-predicted",
 		"--include-no-ms2",
 		"--assignment-rt-tol-seconds 2.5",
+		"--rt-model releases/rel-1/rt-model.tsv",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("args missing %q: %s", want, joined)
 		}
 	}
-	if len(spec.Artifacts) != 3 || spec.RunDir != "run/library/neg" {
+	if len(spec.Artifacts) != 4 || spec.RunDir != "run/library/neg" {
 		t.Fatalf("unexpected artifacts/run dir: %+v", spec)
 	}
 }

@@ -42,6 +42,8 @@ const librariesError = ref('')
 const selectedLibraryId = ref('')
 const manualSpectra = ref('')
 const manualCompounds = ref('')
+const rtReleases = ref([])
+const selectedRtReleaseId = ref('')
 
 const libraryJobs = ref([])
 const jobsLoading = ref(false)
@@ -94,6 +96,12 @@ const effectiveSpectra = computed(
 )
 const effectiveCompounds = computed(
   () => manualCompounds.value.trim() || selectedLibrary.value?.compounds_path || '',
+)
+const rtReleaseOptions = computed(() =>
+  rtReleases.value.filter((release) => Number(release.rt_model_entries) > 0),
+)
+const selectedRtRelease = computed(
+  () => rtReleaseOptions.value.find((release) => release.id === selectedRtReleaseId.value) || null,
 )
 const canStart = computed(() => Boolean(props.run?.id) && Boolean(effectiveSpectra.value) && !starting.value)
 
@@ -217,6 +225,18 @@ async function loadLibraries() {
   }
 }
 
+async function loadRtReleases() {
+  try {
+    const data = await api.listLibraryReleases()
+    rtReleases.value = data.releases || []
+    if (selectedRtReleaseId.value && !rtReleaseOptions.value.some((release) => release.id === selectedRtReleaseId.value)) {
+      selectedRtReleaseId.value = ''
+    }
+  } catch {
+    rtReleases.value = []
+  }
+}
+
 async function loadReviews() {
   if (!props.run?.id) return
   reviewsError.value = ''
@@ -262,7 +282,7 @@ async function loadCandidates() {
 
 async function refreshAll() {
   actionNotice.value = ''
-  await Promise.all([loadLibraries(), loadJobs(), loadReviews()])
+  await Promise.all([loadLibraries(), loadJobs(), loadReviews(), loadRtReleases()])
 }
 
 function resetForRun() {
@@ -317,6 +337,7 @@ async function startLibraryMatch() {
       include_no_ms2: true,
     }
     if (effectiveCompounds.value) payload.compounds = effectiveCompounds.value
+    if (selectedRtRelease.value?.rt_model_path) payload.rt_model = selectedRtRelease.value.rt_model_path
     const job = await api.createLibraryMatch(props.run.id, payload)
     actionNotice.value = `Library match job ${job.id} queued.`
     await loadJobs()
@@ -503,6 +524,25 @@ function fmtPercent(value) {
   return Number.isFinite(number) ? `${Math.round(number * 100)}%` : String(value)
 }
 
+function fmtQ(value) {
+  if (value === '' || value === undefined || value === null) return '—'
+  const number = Number(value)
+  if (!Number.isFinite(number)) return String(value)
+  if (number === 0) return '0'
+  return number < 0.001 ? number.toExponential(1) : number.toFixed(3)
+}
+
+function rtTone(status) {
+  switch (status) {
+    case 'rt_consistent':
+      return 'ok'
+    case 'rt_outlier':
+      return 'bad'
+    default:
+      return 'muted'
+  }
+}
+
 function shortPath(path) {
   return String(path || '').split('/').slice(-2).join('/')
 }
@@ -534,6 +574,7 @@ watch(
 
 onMounted(() => {
   loadLibraries()
+  loadRtReleases()
   resetForRun()
 })
 
@@ -665,6 +706,16 @@ onBeforeUnmount(() => {
                 </label>
               </template>
             </template>
+
+            <label v-if="rtReleaseOptions.length" class="field">
+              <span class="field-label">RT model release <em>optional · from versioned releases</em></span>
+              <select v-model="selectedRtReleaseId" class="input">
+                <option value="">None (observed RT only)</option>
+                <option v-for="release in rtReleaseOptions" :key="release.id" :value="release.id">
+                  {{ release.version }} · {{ release.name }} · {{ release.rt_model_entries }} RT rows
+                </option>
+              </select>
+            </label>
 
             <div class="start-actions">
               <button class="btn btn-primary" type="button" :disabled="!canStart" @click="startLibraryMatch">
@@ -837,12 +888,15 @@ onBeforeUnmount(() => {
                 <th scope="col">Matched</th>
                 <th scope="col">Peaks</th>
                 <th scope="col">Decoy</th>
+                <th scope="col">FDR q</th>
                 <th scope="col">Status</th>
+                <th scope="col">RT model</th>
               </template>
               <template v-else>
                 <th scope="col">Δ ppm</th>
                 <th scope="col">Formula</th>
                 <th scope="col">Status</th>
+                <th scope="col">RT model</th>
               </template>
               <th scope="col">Decision &amp; note</th>
             </tr>
@@ -868,7 +922,14 @@ onBeforeUnmount(() => {
                 <td><span class="mono">{{ row.matched_peaks || '—' }}</span></td>
                 <td><span class="mono">{{ fmtNumber(row.decoy_cosine, 3) }}</span></td>
                 <td>
+                  <span class="mono q-value" :title="row.tdc_outcome ? `TDC outcome: ${row.tdc_outcome}` : ''">{{ fmtQ(row.fdr_qvalue) }}</span>
+                  <span v-if="row.tdc_outcome" class="tdc-tag">{{ row.tdc_outcome }}</span>
+                </td>
+                <td>
                   <span class="state-pill" :class="'tone-' + statusTone(row.status)">{{ label(row.status) }}</span>
+                </td>
+                <td>
+                  <span class="state-pill" :class="'tone-' + rtTone(row.rt_status)" :title="row.rt_error_seconds ? `ΔRT ${fmtNumber(row.rt_error_seconds, 1)} s` : ''">{{ label(row.rt_status) }}</span>
                 </td>
               </template>
               <template v-else>
@@ -876,6 +937,9 @@ onBeforeUnmount(() => {
                 <td><span class="mono">{{ row.formula || '—' }}</span></td>
                 <td>
                   <span class="state-pill" :class="'tone-' + statusTone(row.status)">{{ label(row.status) }}</span>
+                </td>
+                <td>
+                  <span class="state-pill" :class="'tone-' + rtTone(row.rt_status)" :title="row.rt_error_seconds ? `ΔRT ${fmtNumber(row.rt_error_seconds, 1)} s` : ''">{{ label(row.rt_status) }}</span>
                 </td>
               </template>
               <td class="decision-cell">
@@ -943,8 +1007,10 @@ onBeforeUnmount(() => {
       <p class="candidates-note">
         <template v-if="candidateType === 'spectrum'">
           Cosine is sqrt-intensity greedy matching against the library MS2 spectrum; <code>decoy_cosine</code> is a
-          shifted-fragment control (+2.501234 Da), not a calibrated FDR. Precursor matches without MS2 evidence stay
-          visible rather than being hidden.
+          shifted-fragment control (+2.501234 Da). <code>FDR q</code> is the feature-level target-decoy competition
+          q-value estimate (decoy wins ties; TDC outcome shown as a tag) — an empirical estimate, not independently
+          validated FDR. <code>RT model</code> compares observed feature RT with a release RT model when supplied;
+          otherwise it is <code>no_rt_model</code>.
         </template>
         <template v-else>
           Compound candidates are MS1 exact-mass adduct matches within tolerance; they carry no MS2 confirmation and
@@ -1495,6 +1561,24 @@ onBeforeUnmount(() => {
 
 .review-table tbody tr.is-deferred td {
   background: #fffdf5;
+}
+
+.q-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tdc-tag {
+  margin-left: 4px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--surface-sunken);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  line-height: 1.4;
+  text-transform: uppercase;
 }
 
 .candidate-cell {

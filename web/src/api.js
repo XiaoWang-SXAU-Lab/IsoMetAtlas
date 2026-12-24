@@ -113,4 +113,13 @@ export const api = {
     }),
   libraryExportUrl: (runId, exportId) =>
     `${base}/api/runs/${encodeURIComponent(runId)}/library-export/${encodeURIComponent(exportId)}/download`,
+
+  listLibraryReleases: () => request('/api/library-releases'),
+  listLibraryReleaseSources: () => request('/api/library-releases/sources'),
+  createLibraryRelease: (payload) =>
+    request('/api/library-releases', { method: 'POST', body: JSON.stringify(payload) }),
+  libraryReleaseFileUrl: (releaseId, kind) => {
+    const suffix = kind === 'entries' ? 'download' : kind === 'rt-model' ? 'rt-model' : 'manifest'
+    return `${base}/api/library-releases/${encodeURIComponent(releaseId)}/${suffix}`
+  },
 }

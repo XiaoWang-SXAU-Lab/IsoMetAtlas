@@ -194,6 +194,27 @@ func TestPostgresStoreIntegration(t *testing.T) {
 	if other := store.ListLibraryReviews(run.ID, "pos"); len(other) != 0 {
 		t.Fatalf("unexpected pos reviews: %+v", other)
 	}
+	release := &LibraryRelease{
+		ID: "pg-rel-" + suffix, Version: "vpg-" + suffix, Name: "PG release",
+		CreatedAt: now(), CreatedBy: "pg", Directory: "/tmp/pg-rel-" + suffix,
+		ManifestPath: "/tmp/pg-rel-" + suffix + "/library-release.json",
+		EntriesPath:  "/tmp/pg-rel-" + suffix + "/library-release-entries.tsv",
+		RTModelPath:  "/tmp/pg-rel-" + suffix + "/rt-model.tsv",
+		EntriesCount: 2, SpectrumEntries: 1, CompoundEntries: 1,
+		RunsCount: 1, AcceptedReviews: 2, RTModelEntries: 1,
+		SourceRunIDs: []string{run.ID},
+	}
+	if err := store.SaveLibraryRelease(release); err != nil {
+		t.Fatal(err)
+	}
+	gotRelease, ok := store.GetLibraryRelease(release.ID)
+	if !ok || gotRelease.Version != release.Version || gotRelease.EntriesCount != 2 ||
+		len(gotRelease.SourceRunIDs) != 1 || gotRelease.SourceRunIDs[0] != run.ID {
+		t.Fatalf("library release not read back: %+v", gotRelease)
+	}
+	if list := store.ListLibraryReleases(); len(list) == 0 || list[0].ID == "" {
+		t.Fatalf("library release list failed: %+v", list)
+	}
 }
 
 func TestRebindPlaceholders(t *testing.T) {

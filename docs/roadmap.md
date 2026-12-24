@@ -244,7 +244,15 @@ Acceptance criteria:
       `/api/runs/{id}/library-candidates`, `/api/libraries`, library export
       TSV + hashed manifest/download; `LiveLibraryReview.vue`; real-run
       browser QA; `docs/library-matching-20261224.md`);
-- [ ] calibrated FDR / RT models and bulk / multi-run library release workflow.
+- [x] TDC q-value calibration, release RT model annotation, multi-run merge
+      and versioned immutable library releases (2026-12-24: schema 1.2 FDR/RT
+      columns + `library-fdr-calibration.csv`, `--rt-model`, `library_releases`
+      store, `/api/library-releases` source/create/list/get/download endpoints,
+      merged 33-column release entries + RT model TSV + SHA-256 manifest,
+      `LiveLibraryRelease.vue`; real-run QA and real RT-model application;
+      `docs/library-matching-20261224.md`);
+- [ ] calibrated FDR / RT models against an independent benchmark, bulk
+      review UX and multi-project validation.
 
 ## M6 — Validation and packaging
 

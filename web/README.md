@@ -162,8 +162,18 @@ workbench topbar and directly at `#/backend` (aliases `#/live`, `#/projects`).
   then review `MS2 spectrum candidates` / `MS1 compound candidates` with
   status/decision filters, search, 50-row paging, accept/reject/defer buttons
   and reviewer notes (`GET /api/runs/{id}/library-candidates`,
-  `PUT /api/runs/{id}/curation`). Accepted entries export to an auditable TSV
-  plus hash manifest and download link (`POST /api/runs/{id}/library-export`).
+  `PUT /api/runs/{id}/curation`). Spectrum rows display TDC `FDR q` + outcome
+  tag and RT-model status; compound rows display RT-model status. Accepted
+  entries export to an auditable TSV plus hash manifest and download link
+  (`POST /api/runs/{id}/library-export`). The start form also lists releases
+  with RT model rows and can pass the selected `rt_model_path`.
+- **versioned library release** (`LiveLibraryRelease.vue`, page-wide section
+  below projects/runs): source-run checklist with accepted counts, release
+  name/version/created-by/min-RT-observations form, publish button, and
+  published version cards with merge counts, source runs, SHA-256 snippets,
+  entries/RT-model/manifest downloads and no-RT-model explanation. Uses
+  `GET /api/library-releases/sources`, `POST /api/library-releases`,
+  `GET /api/library-releases` and attachment endpoints.
 
 In Vite dev/preview the `/api` proxy forwards to `127.0.0.1:8080` (configured in
 `vite.config.js`). Start the API with `isometatlas-api --addr 127.0.0.1:8080`

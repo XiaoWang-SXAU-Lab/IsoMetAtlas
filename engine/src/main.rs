@@ -208,6 +208,9 @@ struct LibraryMatchArgs {
     /// Also emit precursor-matched candidates for features without observed MS2.
     #[arg(long, default_value_t = false)]
     include_no_ms2: bool,
+    /// Optional RT model TSV (key_type,key,adduct,polarity,rt_model_seconds,rt_tolerance_seconds,...).
+    #[arg(long)]
+    rt_model: Option<PathBuf>,
 }
 
 fn run_library_match(args: LibraryMatchArgs) -> Result<()> {
@@ -225,6 +228,7 @@ fn run_library_match(args: LibraryMatchArgs) -> Result<()> {
         assignment_rt_tol_seconds: args.assignment_rt_tol_seconds,
         include_predicted: args.include_predicted,
         include_no_ms2: args.include_no_ms2,
+        rt_model: args.rt_model,
     };
     let summary = imat_engine::library::run(
         &args.consensus,

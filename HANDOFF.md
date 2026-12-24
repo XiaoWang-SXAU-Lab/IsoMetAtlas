@@ -1,5 +1,78 @@
 # 开发交接 · 2026-12-02
 
+## 2026-12-24 M5 TDC FDR/RT 模型 + 多 run 合并 + 版本化建库发布
+
+- Rust `engine/src/library.rs`：
+  - Schema 1.2；candidate 列追加 `tdc_outcome, fdr_qvalue, rt_reference_seconds,
+    rt_error_seconds, rt_tolerance_seconds, rt_status`（compound 行追加 RT 4 列）；
+  - feature-level TDC：best target cosine 对 best shifted-fragment decoy cosine，
+    tie 归 decoy（保守）；阈值降序 `estimated_fdr=(decoys+1)/max(targets,1)` cap 1，
+    q-value 为 suffix min（`min_{threshold<=score} FDR`）；输出
+    `library-fdr-calibration.csv`；summary 增加 `fdr` 计数与 `rt` 计数；
+  - 新增 `--rt-model <tsv>`：读 `key_type,key,adduct,polarity,rt_model_seconds,
+    rt_tolerance_seconds,...`；spectrum 按 spec id 后 fallback compound id；
+    `rt_consistent` / `rt_outlier` / `no_rt_model`，不改变排序、不臆造惩罚；
+  - 边界：TDC q 值是 shifted-fragment decoy 的经验估计（不是独立验证 FDR）；
+    RT 是 observed-RT 一致性检查（不是 RT 预测/漂移校正）；Rust 63 tests 通过。
+- Go/API：
+  - `library_match` job 支持 `rt_model`，artifacts 增加
+    `library-fdr-calibration.csv`；
+  - 新增 `library_releases` 表（SQLite/PostgreSQL）与 `library_release_store.go`；
+  - `library_release.go`：
+    - `GET /api/library-releases/sources`（有 accepted 的 succeeded run）；
+    - `POST /api/library-releases`（`run_ids` 空=全部有 accepted 的 run；版本
+      缺省自动 `vN`，显式版本校验 `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`、重复 409；
+      `min_rt_model_observations` 默认 2）；同步合并 accepted 评审，
+      输出 `<data-dir>/library-releases/<rel-id>/` 下 33 列
+      `library-release-entries.tsv`、`rt-model.tsv`、`library-release.json`；
+    - 合并键：spectrum=`polarity+library_spectrum_id`，
+      compound=`polarity+compound_id+adduct`；聚合 n_runs/n_acceptances、
+      run_ids、statuses、tdc_outcomes、rt_statuses、query RT/mz/cosine 中位数、
+      cosine max、min fdr_qvalue、reviewers、`run_id/reviewer: note`、flags、
+      licence；rejected/deferred 不进；缺 candidate 行保留并加
+      `candidate_row_missing`；
+    - RT 模型行：同一 entry 覆盖 `>= min_rt_model_observations` 个不同 run
+      且有 observed RT 才输出；每 run 先取 RT 中位数，跨 run 中位数 + MAD，
+      tolerance=`max(30, 3*1.4826*MAD)`；key_type=`library_spectrum_id` 或
+      `compound_id`；
+    - 发布不可变：新版本写新目录不改旧目录；manifest 含 source_runs、counts、
+      merge_policy、file bytes/sha256、边界说明；保存失败清理新目录；
+    - `GET /api/library-releases`、`GET /api/library-releases/{id}`、
+      `GET .../{id}/download|rt-model|manifest` 附件下载；
+  - 运行导出列追加 TDC/RT 6 列（现 39 列）。
+- 前端：
+  - `LiveLibraryReview.vue`：spectrum 表新增 FDR q（含 TDC tag）、RT model 列；
+    compound 表新增 RT model 列；启动表单新增 RT model release 选择（仅列出
+    `rt_model_entries>0` 的 release，选择后传 `rt_model` 路径）。
+  - 新增 `LiveLibraryRelease.vue`（`BackendView` 页面级底部，与项目/run 并列）：
+    source run checklist（含 accepted 数/极性）、发布表单（name/version/
+    created_by/min RT observations）、release 卡片（版本、数据计数、SHA-256、
+    Entries/RT-model/Manifest 下载、无 RT 模型说明）、刷新。
+- 真实验证：
+  - 用新 engine 重跑真实 run library_match（旧输出保留在
+    `library/neg-v1-evidence`，新输出 `library/neg` schema 1.2）：
+    833 candidates / 9,718 compound；TDC 292 target features / 23 decoy
+    features，全部 target q=0.003425（1/292），全阈值 FDR=0.0822；292 行
+    calibration。
+  - 浏览器 QA（1440/390）：接受 2 条 -> 发布自动 v1 + 显式 qa-v2；v1 2 entries
+    (1 MS2/1 MS1)，min RT obs=1 时生成 2 行 RT model（spectrum 52.81s /
+    compound 103.59s / tol 30s）；entries 33 列；v1 entries 在 v2 后完全一致；
+    下载 entries/rt-model/manifest 200；刷新后 2 个版本仍在；0 console/page
+    error；390px `docScrollWidth=390`，release grid 单列。
+  - 真实 RT 模型应用：用 QA release 的 `rt-model.tsv` 跑 engine
+    `--rt-model`（真实 run 输入）：summary `rt_model_entries=2`，
+    `evaluated_rows=3 / consistent=3 / outlier=0`，候选行 3 条
+    `rt_consistent`（feature 82 spectrum、compound 候选 2 条），其余
+    `no_rt_model`。
+  - QA 后清理 demo DB 的 `library_reviews`、`library_releases` 和 data-dir
+    下 QA release 目录；当前 demo 为 0 accepted / 0 releases，候选 pending；
+    新 calibrated library 输出保留。API 已重启带 `--library-dir`，preview
+    4173 继续运行。`engine cargo test` 63 通过；`go test ./...`、`go vet`、web
+    22 tests/build 通过。
+- 剩余：独立 benchmark 校准 FDR/RT（当前仅经验 TDC/observed-RT 模型）、
+  bulk review UX、多项目验证；M4 live annotation/network 全视图；auth/多租户、
+  桌面安装包。
+
 ## 2026-12-24 M5 谱库候选人工审查 + 可审计建库导出
 
 - 后端：

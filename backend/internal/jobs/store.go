@@ -196,6 +196,27 @@ func (s *Store) migrate() error {
 			updated_at TEXT NOT NULL,
 			PRIMARY KEY (run_id, polarity, candidate_key)
 		);`,
+		`CREATE TABLE IF NOT EXISTS library_releases (
+			id TEXT PRIMARY KEY,
+			version TEXT NOT NULL UNIQUE,
+			name TEXT NOT NULL,
+			created_at TEXT NOT NULL,
+			created_by TEXT NOT NULL DEFAULT '',
+			directory TEXT NOT NULL,
+			manifest_path TEXT NOT NULL,
+			entries_path TEXT NOT NULL,
+			entries_sha256 TEXT NOT NULL DEFAULT '',
+			rt_model_path TEXT NOT NULL DEFAULT '',
+			rt_model_sha256 TEXT NOT NULL DEFAULT '',
+			manifest_sha256 TEXT NOT NULL DEFAULT '',
+			entries_count INTEGER NOT NULL DEFAULT 0,
+			spectrum_entries INTEGER NOT NULL DEFAULT 0,
+			compound_entries INTEGER NOT NULL DEFAULT 0,
+			runs_count INTEGER NOT NULL DEFAULT 0,
+			accepted_reviews INTEGER NOT NULL DEFAULT 0,
+			rt_model_entries INTEGER NOT NULL DEFAULT 0,
+			source_run_ids_json TEXT NOT NULL DEFAULT '[]'
+		);`,
 	}
 	for _, stmt := range stmts {
 		if _, err := s.exec(stmt); err != nil {

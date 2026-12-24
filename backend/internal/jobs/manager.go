@@ -25,13 +25,14 @@ type Config struct {
 }
 
 type Manager struct {
-	cfg      Config
-	store    *Store
-	runner   *Runner
-	mu       sync.Mutex
-	sampleMu sync.Mutex
-	cancels  map[string]context.CancelFunc
-	sem      chan struct{}
+	cfg       Config
+	store     *Store
+	runner    *Runner
+	mu        sync.Mutex
+	sampleMu  sync.Mutex
+	releaseMu sync.Mutex
+	cancels   map[string]context.CancelFunc
+	sem       chan struct{}
 }
 
 func NewManager(cfg Config) (*Manager, error) {

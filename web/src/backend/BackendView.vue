@@ -22,6 +22,7 @@ import { api } from '../api'
 import LiveRunResults from './LiveRunResults.vue'
 import LiveEvidenceBrowser from './LiveEvidenceBrowser.vue'
 import LiveLibraryReview from './LiveLibraryReview.vue'
+import LiveLibraryRelease from './LiveLibraryRelease.vue'
 
 const healthOk = ref(false)
 const healthChecking = ref(false)
@@ -1001,6 +1002,8 @@ onBeforeUnmount(() => {
           </template>
         </div>
       </div>
+
+      <LiveLibraryRelease v-if="healthOk" @updated="refreshAll" />
     </main>
 
     <footer class="live-footer">

@@ -81,8 +81,9 @@ case "$cmd" in
     printf 'a\n' > "$out/assignments/neg/QC_01.assignments.csv"
     ;;
   library-match)
-    printf 'feature_index,query_mz,library_spectrum_id,compound_name,library_adduct,cosine,status,flags\n45,112.98,spec:1,Acetylenedicarboxylic acid,[M-H]-,0.24,ms2_rejected,flag1\n82,163.06,spec:2,Deoxyglucose,[M-H]-,0.58,ms2_supported,flag2\n' > "$out/library-candidates.csv"
-    printf 'feature_index,query_mz,compound_id,compound_name,adduct,status,flags\n1,265.08,c:1,5-Hydroxy-L-tryptophan,[M+FA-H]-,ms1_exact_mass,s1\n' > "$out/library-compounds-candidates.csv"
+    printf 'feature_index,query_mz,query_rt_seconds,query_sample,library_spectrum_id,library_compound_id,compound_name,formula,inchikey,library_adduct,library_source,cosine,matched_fraction,matched_peaks,status,flags,tdc_outcome,fdr_qvalue,rt_status,library_license\n45,112.98,920.0,C12_03,spec:1,cmp:other,Acetylenedicarboxylic acid,C4H2O4,K1,[M-H]-,tidymass,0.24,0.14,1,ms2_rejected,flag1,target,0.4,no_rt_model,MoNA licence\n82,163.06,100.0,C12_03,spec:2,cmp:deoxy,Deoxyglucose,C6H12O5,K2,[M-H]-,tidymass,0.58,0.5,5,ms2_supported,flag2,target,0.04,no_rt_model,MoNA licence\n' > "$out/library-candidates.csv"
+    printf 'feature_index,query_mz,query_rt_seconds,query_sample,compound_id,compound_name,formula,adduct,theoretical_mz,mz_error_ppm,status,flags,source,license,rt_status\n1,265.08,200.0,C12_03,c:1,5-Hydroxy-L-tryptophan,C11H12N2O3,[M+FA-H]-,265.08,5.85,ms1_exact_mass,s1,tidymass,KEGG licence,no_rt_model\n' > "$out/library-compounds-candidates.csv"
+    printf 'score_threshold,targets,decoys,total_features,estimated_fdr,qvalue_running_min\n0.58,2,0,2,0.5,0.5\n' > "$out/library-fdr-calibration.csv"
     printf '{"candidate_rows":2}\n' > "$out/library-match-summary.json"
     ;;
   *) exit 2 ;;
@@ -429,6 +430,71 @@ func TestProjectSampleUploadRegisterAndRunAPI(t *testing.T) {
 	}
 	if cd := exportResp.Header.Get("Content-Disposition"); !strings.Contains(cd, "attachment") {
 		t.Fatalf("expected attachment header, got %q", cd)
+	}
+
+	// Versioned, multi-run library release API.
+	status, sources := doJSONRequest(t, "GET", ts.URL+"/api/library-releases/sources", nil)
+	if status != 200 || len(sources["sources"].([]any)) != 1 || sources["sources"].([]any)[0].(map[string]any)["accepted_reviews"].(float64) != 2 {
+		t.Fatalf("release sources failed: %d %v", status, sources)
+	}
+	status, release := doJSONRequest(t, "POST", ts.URL+"/api/library-releases", map[string]any{
+		"run_ids": []string{runID}, "version": "api-v1", "name": "API release",
+		"created_by": "qa", "min_rt_model_observations": 1,
+	})
+	if status != 201 || release["version"] != "api-v1" || release["entries_count"].(float64) != 2 ||
+		release["spectrum_entries"].(float64) != 1 || release["compound_entries"].(float64) != 1 ||
+		release["rt_model_entries"].(float64) != 2 || release["accepted_reviews"].(float64) != 2 {
+		t.Fatalf("create release failed: %d %v", status, release)
+	}
+	releaseID := release["id"].(string)
+	releaseDownload := release["download_path"].(string)
+	releaseEntriesResp, err := http.Get(ts.URL + releaseDownload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	releaseEntriesBody, _ := io.ReadAll(releaseEntriesResp.Body)
+	releaseEntriesResp.Body.Close()
+	if releaseEntriesResp.StatusCode != 200 || !strings.Contains(string(releaseEntriesBody), "Deoxyglucose") ||
+		!strings.Contains(string(releaseEntriesBody), "5-Hydroxy-L-tryptophan") ||
+		!strings.Contains(string(releaseEntriesBody), "rt_model_seconds") {
+		t.Fatalf("release entries download failed: %d %s", releaseEntriesResp.StatusCode, releaseEntriesBody)
+	}
+	rtResp, err := http.Get(ts.URL + release["rt_model_download_path"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rtBody, _ := io.ReadAll(rtResp.Body)
+	rtResp.Body.Close()
+	if rtResp.StatusCode != 200 || !strings.Contains(string(rtBody), "library_spectrum_id\tspec:2") ||
+		!strings.Contains(string(rtBody), "compound_id\tc:1") || !strings.Contains(string(rtBody), "\t100\t30\t1\t0\n") {
+		t.Fatalf("release rt model download failed: %d %s", rtResp.StatusCode, rtBody)
+	}
+	manifestResp, err := http.Get(ts.URL + release["manifest_download_path"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifestBody, _ := io.ReadAll(manifestResp.Body)
+	manifestResp.Body.Close()
+	if manifestResp.StatusCode != 200 || !strings.Contains(string(manifestBody), `"schema_version": "1.0"`) ||
+		!strings.Contains(string(manifestBody), `"accepted_reviews": 2`) || !strings.Contains(string(manifestBody), `"sha256"`) {
+		t.Fatalf("release manifest download failed: %d %s", manifestResp.StatusCode, manifestBody)
+	}
+	status, releases := doJSONRequest(t, "GET", ts.URL+"/api/library-releases", nil)
+	if status != 200 || len(releases["releases"].([]any)) != 1 {
+		t.Fatalf("release list failed: %d %v", status, releases)
+	}
+	status, gotRelease := doJSONRequest(t, "GET", ts.URL+"/api/library-releases/"+releaseID, nil)
+	if status != 200 || gotRelease["id"] != releaseID || gotRelease["manifest_sha256"] == "" {
+		t.Fatalf("release get failed: %d %v", status, gotRelease)
+	}
+	if status, _ := doJSONRequest(t, "POST", ts.URL+"/api/library-releases", map[string]any{"run_ids": []string{runID}, "version": "api-v1"}); status != 409 {
+		t.Fatalf("expected 409 duplicate release version, got %d", status)
+	}
+	if status, _ := doJSONRequest(t, "POST", ts.URL+"/api/library-releases", map[string]any{"version": "bad version"}); status != 400 {
+		t.Fatalf("expected 400 invalid release version, got %d", status)
+	}
+	if status, _ := doJSONRequest(t, "GET", ts.URL+"/api/library-releases/rel-missing", nil); status != 404 {
+		t.Fatalf("expected 404 unknown release, got %d", status)
 	}
 
 	status, results := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/results", nil)

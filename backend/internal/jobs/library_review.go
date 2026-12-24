@@ -405,7 +405,9 @@ var exportColumns = []string{
 	"library_source", "compound_id", "compound_name", "formula", "inchikey",
 	"adduct", "library_precursor_mz", "precursor_error_ppm", "cosine",
 	"matched_fraction", "matched_peaks", "decoy_cosine", "score_margin",
-	"status", "flags", "theoretical_mz", "mz_error_ppm", "license",
+	"status", "flags", "tdc_outcome", "fdr_qvalue", "rt_reference_seconds",
+	"rt_error_seconds", "rt_tolerance_seconds", "rt_status", "theoretical_mz",
+	"mz_error_ppm", "license",
 }
 
 func sha256File(path string) (string, error) {

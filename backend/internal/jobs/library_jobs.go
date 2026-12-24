@@ -113,6 +113,7 @@ func buildLibraryMatchJob(req map[string]any, engineBin string) (rustJobSpec, er
 		{"compounds", "--compounds"},
 		{"assignments_dir", "--assignments-dir"},
 		{"work_root", "--work-root"},
+		{"rt_model", "--rt-model"},
 	} {
 		value, err := stringParam(req, optional.key, false, "")
 		if err != nil {
@@ -136,6 +137,7 @@ func buildLibraryMatchJob(req map[string]any, engineBin string) (rustJobSpec, er
 		Artifacts: []string{
 			filepath.Join(cleanOut, "library-candidates.csv"),
 			filepath.Join(cleanOut, "library-compounds-candidates.csv"),
+			filepath.Join(cleanOut, "library-fdr-calibration.csv"),
 			filepath.Join(cleanOut, "library-match-summary.json"),
 		},
 	}, nil

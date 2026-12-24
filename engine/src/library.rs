@@ -7,8 +7,9 @@
 //!
 //! Outputs are candidate evidence tables, not identities: precursor mass
 //! matching and MS2 cosine similarity with explicit match fractions, decoy
-//! control scores and provenance. No calibrated FDR or library-admission claim
-//! is made by this module.
+//! control scores and provenance, a feature-level target-decoy competition
+//! q-value estimate, and optional RT-model consistency annotation. No library
+//! admission or identity claim is made by this module.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -36,14 +37,21 @@ const CANDIDATE_HEADERS: &[&str] = &[
     "library_spectrum_type", "collision_energy", "instrument", "cosine",
     "matched_fraction", "matched_peaks", "decoy_cosine", "score_margin", "status",
     "flags", "c12_intensity", "c13_intensity", "qc_intensity", "max_intensity",
-    "library_license",
+    "library_license", "tdc_outcome", "fdr_qvalue", "rt_reference_seconds",
+    "rt_error_seconds", "rt_tolerance_seconds", "rt_status",
 ];
 
 const COMPOUND_HEADERS: &[&str] = &[
     "feature_index", "query_mz", "query_rt_seconds", "query_sample", "compound_id",
     "compound_name", "formula", "exact_mass", "mass_type", "inchikey", "kegg_id",
     "pubchem_id", "cas", "adduct", "theoretical_mz", "mz_error_ppm", "status",
-    "flags", "source", "license",
+    "flags", "source", "license", "rt_reference_seconds", "rt_error_seconds",
+    "rt_tolerance_seconds", "rt_status",
+];
+
+const FDR_CALIBRATION_HEADERS: &[&str] = &[
+    "score_threshold", "targets", "decoys", "total_features", "estimated_fdr",
+    "qvalue_running_min",
 ];
 
 #[derive(Debug, Clone)]
@@ -61,6 +69,7 @@ pub struct LibraryMatchOptions {
     pub assignment_rt_tol_seconds: f64,
     pub include_predicted: bool,
     pub include_no_ms2: bool,
+    pub rt_model: Option<PathBuf>,
 }
 
 impl Default for LibraryMatchOptions {
@@ -79,6 +88,7 @@ impl Default for LibraryMatchOptions {
             assignment_rt_tol_seconds: 5.0,
             include_predicted: false,
             include_no_ms2: false,
+            rt_model: None,
         }
     }
 }
@@ -117,6 +127,12 @@ struct CandidateRow {
     qc_intensity: f64,
     max_intensity: f64,
     library_license: String,
+    tdc_outcome: String,
+    fdr_qvalue: Option<f64>,
+    rt_reference_seconds: Option<f64>,
+    rt_error_seconds: Option<f64>,
+    rt_tolerance_seconds: Option<f64>,
+    rt_status: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -141,6 +157,27 @@ struct CompoundCandidateRow {
     flags: String,
     source: String,
     license: String,
+    rt_reference_seconds: Option<f64>,
+    rt_error_seconds: Option<f64>,
+    rt_tolerance_seconds: Option<f64>,
+    rt_status: String,
+}
+
+#[derive(Debug, Default, Serialize)]
+struct FdrSummary {
+    target_features: usize,
+    decoy_features: usize,
+    qvalue_le_0_01: usize,
+    qvalue_le_0_05: usize,
+    qvalue_le_0_10: usize,
+    qvalue_le_0_20: usize,
+}
+
+#[derive(Debug, Default, Serialize)]
+struct RtSummary {
+    evaluated_rows: usize,
+    consistent: usize,
+    outlier: usize,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -178,6 +215,10 @@ pub struct LibraryMatchSummary {
     tested_pairs: usize,
     candidate_rows: usize,
     counts: MatchCounts,
+    fdr: FdrSummary,
+    rt_model: Option<String>,
+    rt_model_entries: usize,
+    rt: RtSummary,
     compound_ions_indexed: usize,
     notes: Vec<String>,
     limits: Vec<String>,
@@ -325,6 +366,209 @@ impl SampleAssignments {
 
 type SpectrumCache = HashMap<usize, HashMap<usize, Vec<(f64, f64)>>>;
 
+#[derive(Debug, Clone)]
+struct RtModelEntry {
+    seconds: f64,
+    tolerance_seconds: f64,
+}
+
+#[derive(Debug, Clone, Default)]
+struct RtModel {
+    entries: HashMap<String, RtModelEntry>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct RtEval {
+    reference: Option<f64>,
+    error: Option<f64>,
+    tolerance: Option<f64>,
+    status: String,
+}
+
+fn rt_key(key_type: &str, key: &str, adduct: &str, polarity: &str) -> String {
+    format!("{key_type}\x1f{polarity}\x1f{adduct}\x1f{key}")
+}
+
+fn read_rt_model(path: &Path) -> Result<RtModel> {
+    let mut reader = csv::ReaderBuilder::new()
+        .delimiter(b'\t')
+        .flexible(true)
+        .from_path(path)
+        .with_context(|| format!("opening RT model {}", path.display()))?;
+    let headers = reader.headers()?.clone();
+    let col = |name: &str| headers.iter().position(|h| h == name);
+    let required = |name: &str| -> Result<usize> {
+        col(name).ok_or_else(|| anyhow::anyhow!("RT model {} is missing column {name}", path.display()))
+    };
+    let key_type_col = required("key_type")?;
+    let key_col = required("key")?;
+    let adduct_col = col("adduct");
+    let polarity_col = required("polarity")?;
+    let rt_col = required("rt_model_seconds")?;
+    let tol_col = required("rt_tolerance_seconds")?;
+    let get = |record: &csv::StringRecord, index: usize| record.get(index).unwrap_or("").trim().to_string();
+    let mut model = RtModel::default();
+    for (line, record) in reader.records().enumerate() {
+        let record = record.with_context(|| format!("parsing RT model row {} in {}", line + 2, path.display()))?;
+        let key_type = get(&record, key_type_col);
+        let key = get(&record, key_col);
+        let polarity = get(&record, polarity_col);
+        let adduct = adduct_col.map(|i| get(&record, i)).unwrap_or_default();
+        if key_type.is_empty() && key.is_empty() && polarity.is_empty() && get(&record, rt_col).is_empty() {
+            continue;
+        }
+        if key_type != "library_spectrum_id" && key_type != "compound_id" {
+            bail!("RT model row {} has unknown key_type {key_type:?} (expected library_spectrum_id or compound_id)", line + 2);
+        }
+        if key.is_empty() {
+            bail!("RT model row {} has an empty key", line + 2);
+        }
+        if polarity != "neg" && polarity != "pos" {
+            bail!("RT model row {} has invalid polarity {polarity:?}", line + 2);
+        }
+        let seconds = parse_f64(&get(&record, rt_col))
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .ok_or_else(|| anyhow::anyhow!("RT model row {} has invalid rt_model_seconds", line + 2))?;
+        let tolerance_seconds = parse_f64(&get(&record, tol_col))
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .ok_or_else(|| anyhow::anyhow!("RT model row {} has invalid rt_tolerance_seconds", line + 2))?;
+        model.entries.insert(
+            rt_key(&key_type, &key, &adduct, &polarity),
+            RtModelEntry { seconds, tolerance_seconds },
+        );
+    }
+    Ok(model)
+}
+
+fn lookup_rt_spectrum<'a>(model: &'a RtModel, spec: &LibrarySpectrum) -> Option<&'a RtModelEntry> {
+    model
+        .entries
+        .get(&rt_key("library_spectrum_id", &spec.spectrum_id, &spec.adduct, &spec.polarity))
+        .or_else(|| {
+            model
+                .entries
+                .get(&rt_key("compound_id", &spec.compound_id, &spec.adduct, &spec.polarity))
+        })
+}
+
+fn evaluate_rt(entry: Option<&RtModelEntry>, query_rt: f64) -> RtEval {
+    match entry {
+        Some(entry) => {
+            let error = query_rt - entry.seconds;
+            let status = if error.abs() <= entry.tolerance_seconds {
+                "rt_consistent"
+            } else {
+                "rt_outlier"
+            };
+            RtEval {
+                reference: Some(entry.seconds),
+                error: Some(error),
+                tolerance: Some(entry.tolerance_seconds),
+                status: status.to_string(),
+            }
+        }
+        None => RtEval {
+            status: "no_rt_model".to_string(),
+            ..RtEval::default()
+        },
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TdcOutcome {
+    Target,
+    Decoy,
+}
+
+#[derive(Debug, Clone)]
+struct TdcEntry {
+    feature_index: usize,
+    outcome: TdcOutcome,
+    score: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct TdcCalibrationRow {
+    score_threshold: f64,
+    targets: usize,
+    decoys: usize,
+    total_features: usize,
+    estimated_fdr: f64,
+    qvalue_running_min: f64,
+}
+
+struct TdcResult {
+    q_by_feature: HashMap<usize, f64>,
+    calibration_rows: Vec<TdcCalibrationRow>,
+    summary: FdrSummary,
+}
+
+// Feature-level target-decoy competition with a conservative tie rule (a tie
+// goes to decoy). At each descending score threshold the empirical FDR
+// estimate is (decoys + 1) / max(targets, 1), capped at 1; target q-values are
+// the running minimum over thresholds at or below the feature's score.
+fn compute_tdc(entries: &[TdcEntry]) -> TdcResult {
+    let mut sorted: Vec<&TdcEntry> = entries.iter().filter(|e| e.score.is_finite()).collect();
+    sorted.sort_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| a.feature_index.cmp(&b.feature_index))
+    });
+    let mut groups: Vec<(f64, Vec<usize>, usize, usize, f64)> = Vec::new();
+    let mut targets = 0usize;
+    let mut decoys = 0usize;
+    let mut index = 0usize;
+    while index < sorted.len() {
+        let threshold = sorted[index].score;
+        let mut group_targets = Vec::new();
+        let mut group_decoy_count = 0usize;
+        while index < sorted.len() && sorted[index].score == threshold {
+            match sorted[index].outcome {
+                TdcOutcome::Target => group_targets.push(sorted[index].feature_index),
+                TdcOutcome::Decoy => group_decoy_count += 1,
+            }
+            index += 1;
+        }
+        targets += group_targets.len();
+        decoys += group_decoy_count;
+        let estimated_fdr = ((decoys as f64 + 1.0) / (targets.max(1) as f64)).min(1.0);
+        groups.push((threshold, group_targets, targets, decoys, estimated_fdr));
+    }
+    // q(s) = min_{threshold <= s} FDR(threshold): suffix minimum from the
+    // lowest threshold up to each score group.
+    let mut group_q = vec![1.0f64; groups.len()];
+    let mut running_min = 1.0f64;
+    for (i, (_, _, _, _, estimated_fdr)) in groups.iter().enumerate().rev() {
+        running_min = running_min.min(*estimated_fdr);
+        group_q[i] = running_min;
+    }
+    let mut q_by_feature = HashMap::new();
+    let mut calibration_rows = Vec::with_capacity(groups.len());
+    for (i, (threshold, group_targets, targets, decoys, estimated_fdr)) in groups.iter().enumerate() {
+        for feature_index in group_targets {
+            q_by_feature.insert(*feature_index, group_q[i]);
+        }
+        calibration_rows.push(TdcCalibrationRow {
+            score_threshold: *threshold,
+            targets: *targets,
+            decoys: *decoys,
+            total_features: *targets + *decoys,
+            estimated_fdr: *estimated_fdr,
+            qvalue_running_min: group_q[i],
+        });
+    }
+    let qvalues: Vec<f64> = q_by_feature.values().copied().collect();
+    let summary = FdrSummary {
+        target_features: entries.iter().filter(|e| e.outcome == TdcOutcome::Target).count(),
+        decoy_features: entries.iter().filter(|e| e.outcome == TdcOutcome::Decoy).count(),
+        qvalue_le_0_01: qvalues.iter().filter(|q| **q <= 0.01).count(),
+        qvalue_le_0_05: qvalues.iter().filter(|q| **q <= 0.05).count(),
+        qvalue_le_0_10: qvalues.iter().filter(|q| **q <= 0.10).count(),
+        qvalue_le_0_20: qvalues.iter().filter(|q| **q <= 0.20).count(),
+    };
+    TdcResult { q_by_feature, calibration_rows, summary }
+}
+
 pub fn run(
     consensus: &Path,
     spectra_library: &Path,
@@ -343,6 +587,11 @@ pub fn run(
     }
     let requested_polarity = normalize_polarity(&opts.polarity)?;
     let table = ConsensusTable::read(consensus)?;
+    let rt_model = match &opts.rt_model {
+        Some(path) => Some(read_rt_model(path)?),
+        None => None,
+    };
+    let rt_model_entries = rt_model.as_ref().map(|model| model.entries.len()).unwrap_or(0);
 
     let (library, library_total, skipped_predicted, skipped_polarity, skipped_missing_pre, skipped_no_peaks) =
         read_library_spectra(spectra_library, &requested_polarity, opts.include_predicted)?;
@@ -403,10 +652,6 @@ pub fn run(
     }
     fs::create_dir_all(out_dir)?;
 
-    let mut candidate_writer = WriterBuilder::new()
-        .has_headers(false)
-        .from_path(out_dir.join("library-candidates.csv"))?;
-    candidate_writer.write_record(CANDIDATE_HEADERS)?;
     let mut compound_writer = WriterBuilder::new()
         .has_headers(false)
         .from_path(out_dir.join("library-compounds-candidates.csv"))?;
@@ -417,6 +662,11 @@ pub fn run(
     let mut features_with_candidates = 0usize;
     let mut features_with_compound_candidates = 0usize;
     let mut tested_pairs = 0usize;
+    let mut all_rows: Vec<CandidateRow> = Vec::new();
+    let mut tdc_entries: Vec<TdcEntry> = Vec::new();
+    let mut rt_evaluated = 0usize;
+    let mut rt_consistent = 0usize;
+    let mut rt_outlier = 0usize;
 
     for (feature_index, feature) in table.features.iter().enumerate() {
         let query_opt = feature_queries[feature_index].clone();
@@ -452,6 +702,8 @@ pub fn run(
 
         let mut rows: Vec<CandidateRow> = Vec::new();
         if !query_spectra.is_empty() || opts.include_no_ms2 {
+            let mut feature_best_target = f64::NEG_INFINITY;
+            let mut feature_best_decoy = f64::NEG_INFINITY;
             let candidate_indices: Vec<usize> = match requested_polarity.as_str() {
                 "neg" => precursor_range(&index_neg, query_mz, opts.precursor_tol_ppm),
                 "pos" => precursor_range(&index_pos, query_mz, opts.precursor_tol_ppm),
@@ -480,6 +732,12 @@ pub fn run(
                     observed_peaks = observed_peaks.max(obs.len());
                     let (cos, frac, matched) = match_cosine(obs, &spec.peaks, opts.fragment_tol_ppm);
                     let (dcos, _, _) = match_cosine(obs, &decoy_peaks, opts.fragment_tol_ppm);
+                    if cos > feature_best_target {
+                        feature_best_target = cos;
+                    }
+                    if dcos > feature_best_decoy {
+                        feature_best_decoy = dcos;
+                    }
                     if best.is_none() || cos > best_cosine {
                         best = Some((cos, frac, matched, dcos));
                         best_cosine = cos;
@@ -502,6 +760,12 @@ pub fn run(
                     "ms2_rejected".to_string()
                 };
                 let (c12, c13, qc, max_i) = group_intensities(feature, &table);
+                let rt_eval = evaluate_rt(
+                    rt_model
+                        .as_ref()
+                        .and_then(|model| lookup_rt_spectrum(model, spec)),
+                    query_rt,
+                );
                 rows.push(CandidateRow {
                     feature_index,
                     query_mz,
@@ -535,6 +799,12 @@ pub fn run(
                     qc_intensity: qc,
                     max_intensity: max_i,
                     library_license: spec.license.clone(),
+                    tdc_outcome: String::new(),
+                    fdr_qvalue: None,
+                    rt_reference_seconds: rt_eval.reference,
+                    rt_error_seconds: rt_eval.error,
+                    rt_tolerance_seconds: rt_eval.tolerance,
+                    rt_status: rt_eval.status,
                 });
             }
             rows.sort_by(|a, b| {
@@ -554,7 +824,31 @@ pub fn run(
             if !rows.is_empty() {
                 features_with_candidates += 1;
             }
-            for row in &rows {
+            let (outcome, tdc_score, tdc_kind) = if query_spectra.is_empty() {
+                ("no_ms2".to_string(), None, None)
+            } else if feature_best_target.is_finite() && feature_best_decoy.is_finite() {
+                if feature_best_target > feature_best_decoy {
+                    (
+                        "target".to_string(),
+                        Some(feature_best_target),
+                        Some(TdcOutcome::Target),
+                    )
+                } else {
+                    (
+                        "decoy".to_string(),
+                        Some(feature_best_decoy),
+                        Some(TdcOutcome::Decoy),
+                    )
+                }
+            } else {
+                ("no_candidates".to_string(), None, None)
+            };
+            if !rows.is_empty() {
+                if let (Some(score), Some(kind)) = (tdc_score, tdc_kind) {
+                    tdc_entries.push(TdcEntry { feature_index, outcome: kind, score });
+                }
+            }
+            for mut row in rows {
                 match row.status.as_str() {
                     "ms2_supported" => counts.ms2_supported += 1,
                     "ms2_weak" => counts.ms2_weak += 1,
@@ -562,7 +856,15 @@ pub fn run(
                     "no_ms2" => counts.no_ms2 += 1,
                     _ => {}
                 }
-                candidate_writer.serialize(row)?;
+                row.tdc_outcome = outcome.clone();
+                if row.rt_status == "rt_consistent" {
+                    rt_evaluated += 1;
+                    rt_consistent += 1;
+                } else if row.rt_status == "rt_outlier" {
+                    rt_evaluated += 1;
+                    rt_outlier += 1;
+                }
+                all_rows.push(row);
             }
         }
 
@@ -588,6 +890,21 @@ pub fn run(
                 row.query_rt_seconds = query_rt;
                 row.query_sample = query_sample.clone();
                 row.mz_error_ppm = (ion.theoretical_mz - query_mz).abs() / query_mz * 1e6;
+                let rt_eval = evaluate_rt(
+                    rt_model.as_ref().and_then(|model| {
+                        model.entries.get(&rt_key(
+                            "compound_id",
+                            &ion.row.compound_id,
+                            &ion.row.adduct,
+                            &ion.polarity,
+                        ))
+                    }),
+                    query_rt,
+                );
+                row.rt_reference_seconds = rt_eval.reference;
+                row.rt_error_seconds = rt_eval.error;
+                row.rt_tolerance_seconds = rt_eval.tolerance;
+                row.rt_status = rt_eval.status;
                 comp_rows.push(row);
             }
             comp_rows.sort_by(|a, b| {
@@ -601,13 +918,42 @@ pub fn run(
                 features_with_compound_candidates += 1;
             }
             for row in &comp_rows {
+                if row.rt_status == "rt_consistent" {
+                    rt_evaluated += 1;
+                    rt_consistent += 1;
+                } else if row.rt_status == "rt_outlier" {
+                    rt_evaluated += 1;
+                    rt_outlier += 1;
+                }
                 compound_writer.serialize(row)?;
                 counts.compound_candidates += 1;
             }
         }
     }
-    candidate_writer.flush()?;
     compound_writer.flush()?;
+
+    let tdc = compute_tdc(&tdc_entries);
+    for row in &mut all_rows {
+        if row.tdc_outcome == "target" {
+            row.fdr_qvalue = tdc.q_by_feature.get(&row.feature_index).copied();
+        }
+    }
+    let mut candidate_writer = WriterBuilder::new()
+        .has_headers(false)
+        .from_path(out_dir.join("library-candidates.csv"))?;
+    candidate_writer.write_record(CANDIDATE_HEADERS)?;
+    for row in &all_rows {
+        candidate_writer.serialize(row)?;
+    }
+    candidate_writer.flush()?;
+    let mut fdr_writer = WriterBuilder::new()
+        .has_headers(false)
+        .from_path(out_dir.join("library-fdr-calibration.csv"))?;
+    fdr_writer.write_record(FDR_CALIBRATION_HEADERS)?;
+    for row in &tdc.calibration_rows {
+        fdr_writer.serialize(row)?;
+    }
+    fdr_writer.flush()?;
 
     let now = Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true);
     let mut options = HashMap::new();
@@ -627,7 +973,7 @@ pub fn run(
     options.insert("top_peaks".to_string(), opts.top_peaks as f64);
 
     let summary = LibraryMatchSummary {
-        schema_version: "1.0",
+        schema_version: "1.2",
         engine_version: ENGINE_VERSION,
         generated_at: now,
         consensus: consensus.display().to_string(),
@@ -651,15 +997,27 @@ pub fn run(
         tested_pairs,
         candidate_rows: counts.ms2_supported + counts.ms2_weak + counts.ms2_rejected + counts.no_ms2,
         counts,
+        fdr: tdc.summary,
+        rt_model: opts.rt_model.as_ref().map(|path| path.display().to_string()),
+        rt_model_entries,
+        rt: RtSummary {
+            evaluated_rows: rt_evaluated,
+            consistent: rt_consistent,
+            outlier: rt_outlier,
+        },
         compound_ions_indexed: compound_ions.len(),
         notes: vec![
-            "Candidates are evidence-only: precursor mass matching plus MS2 cosine similarity; not identity confirmation, quantified FDR or library admission.".to_string(),
+            "Candidates are evidence-only: precursor mass matching plus MS2 cosine similarity; not identity confirmation or library admission.".to_string(),
             "Library spectra without a usable precursor/adduct are skipped unless an explicit precursor can be derived from exact_mass + recognized adduct.".to_string(),
-            "The decoy score is a deterministic shifted-fragment control (+2.501234 Da), not a calibrated target-decoy FDR estimate.".to_string(),
+            "FDR columns come from feature-level target-decoy competition against shifted-fragment decoys (+2.501234 Da): decoy wins ties; q-values are empirical TDC estimates, not independently validated FDR.".to_string(),
             "Predicted/in-silico spectra are excluded by default; use --include-predicted to opt in.".to_string(),
         ],
         limits: vec![
-            "No retention-time model: only observed MS2 scans assigned to the feature are scored.".to_string(),
+            if opts.rt_model.is_some() {
+                "RT status compares each observed feature RT against the supplied RT model; it does not predict RT, calibrate LC drift itself, or prove identity.".to_string()
+            } else {
+                "No RT model supplied: rt_status is no_rt_model for every candidate; only observed feature RT is reported.".to_string()
+            },
             "No spectral-library licence redistribution rights are implied by processing a library file.".to_string(),
         ],
     };
@@ -987,6 +1345,10 @@ fn read_compound_ions(path: &Path, requested_polarity: &str) -> Result<Vec<Compo
             },
             source: get(&record, "source"),
             license: get(&record, "license"),
+            rt_reference_seconds: None,
+            rt_error_seconds: None,
+            rt_tolerance_seconds: None,
+            rt_status: "no_rt_model".to_string(),
         };
         for adduct in &adducts {
             let Some(mz) = adduct_mz(exact_mass, adduct) else {
@@ -1441,5 +1803,122 @@ mod tests {
         assert!((mh.theoretical_mz - 415.103_423_533_379).abs() < 1e-6);
         let all = read_compound_ions(&compounds, "both").unwrap();
         assert!(all.iter().any(|i| i.row.adduct == "[M+H]+"));
+    }
+
+    #[test]
+    fn tdc_qvalues_use_suffix_minimum_and_smoothing() {
+        let mut entries = Vec::new();
+        for i in 0..12 {
+            entries.push(TdcEntry {
+                feature_index: i,
+                outcome: TdcOutcome::Target,
+                score: 0.9 - i as f64 * 0.05,
+            });
+        }
+        entries.push(TdcEntry { feature_index: 99, outcome: TdcOutcome::Decoy, score: 0.30 });
+        let result = compute_tdc(&entries);
+        assert_eq!(result.summary.target_features, 12);
+        assert_eq!(result.summary.decoy_features, 1);
+        assert_eq!(result.calibration_rows.len(), 13);
+        assert!((result.calibration_rows[0].estimated_fdr - 1.0).abs() < 1e-12);
+        // Lowest accepted threshold including the decoy has FDR (1+1)/12.
+        let last = result.calibration_rows.last().unwrap();
+        assert!((last.estimated_fdr - 2.0 / 12.0).abs() < 1e-12);
+        // Every target may be reported at the best lower threshold.
+        for i in 0..12 {
+            let q = result.q_by_feature.get(&i).copied().unwrap();
+            assert!((q - 1.0 / 12.0).abs() < 1e-12, "feature {i} q={q}");
+        }
+        assert!(result.q_by_feature.get(&99).is_none());
+        assert_eq!(result.summary.qvalue_le_0_10, 12);
+        // q-values are non-increasing as scores decrease when FDR improves.
+        for pair in result.calibration_rows.windows(2) {
+            assert!(pair[0].qvalue_running_min <= pair[1].qvalue_running_min + 1e-12);
+        }
+    }
+
+    #[test]
+    fn tdc_ties_are_conservative_and_empty_is_safe() {
+        let empty = compute_tdc(&[]);
+        assert_eq!(empty.summary.target_features, 0);
+        assert!(empty.calibration_rows.is_empty());
+        // A tie is a decoy win by policy: simulate that outcome directly.
+        let entries = [TdcEntry { feature_index: 1, outcome: TdcOutcome::Decoy, score: 0.0 }];
+        let result = compute_tdc(&entries);
+        assert_eq!(result.summary.target_features, 0);
+        assert_eq!(result.summary.decoy_features, 1);
+        assert!(result.q_by_feature.is_empty());
+    }
+
+    #[test]
+    fn rt_model_reader_and_consistency_evaluation() {
+        let root = temp_dir("rt-model");
+        let path = root.join("rt-model.tsv");
+        let content = [
+            "key_type\tkey\tadduct\tpolarity\trt_model_seconds\trt_tolerance_seconds\trt_model_n\trt_model_mad_seconds",
+            "library_spectrum_id\tspec:1\t[M-H]-\tneg\t100.0\t10.0\t3\t2.5",
+            "compound_id\tcmp:1\t[M-H]-\tneg\t200.0\t15.0\t4\t0.0",
+        ].join("\n");
+        write_file(&path, &content);
+        let model = read_rt_model(&path).unwrap();
+        assert_eq!(model.entries.len(), 2);
+        let spec_entry = model
+            .entries
+            .get(&rt_key("library_spectrum_id", "spec:1", "[M-H]-", "neg"))
+            .unwrap();
+        assert_eq!(spec_entry.seconds, 100.0);
+        let ok = evaluate_rt(Some(spec_entry), 105.0);
+        assert_eq!(ok.status, "rt_consistent");
+        assert_eq!(ok.error, Some(5.0));
+        assert_eq!(ok.reference, Some(100.0));
+        assert_eq!(ok.tolerance, Some(10.0));
+        let outlier = evaluate_rt(Some(spec_entry), 89.0);
+        assert_eq!(outlier.status, "rt_outlier");
+        assert_eq!(outlier.error, Some(-11.0));
+        let missing = evaluate_rt(None, 100.0);
+        assert_eq!(missing.status, "no_rt_model");
+        assert!(missing.reference.is_none());
+
+        let bad = root.join("bad-rt-model.tsv");
+        write_file(
+            &bad,
+            "key_type\tkey\tadduct\tpolarity\trt_model_seconds\trt_tolerance_seconds\nwrong\tx\t\tneg\t1\t2\n",
+        );
+        assert!(read_rt_model(&bad).is_err());
+    }
+
+    #[test]
+    fn run_emits_fdr_calibration_and_rt_status_without_model() {
+        let root = temp_dir("fdr-output");
+        let consensus = root.join("consensus.tsv");
+        write_simple_consensus(&consensus);
+        let library = root.join("library-spectra.tsv");
+        let peaks = "100.0:100 150.0:50 200.0:25";
+        write_file(
+            &library,
+            &format!(
+                "{}\n{}\n",
+                library_header(),
+                spectrum_row("s1", "daidzin-like", "negative", "300.0", "", "", "experimental", peaks)
+            ),
+        );
+        let out_dir = root.join("out");
+        let opts = LibraryMatchOptions {
+            polarity: "neg".to_string(),
+            include_no_ms2: true,
+            ..LibraryMatchOptions::default()
+        };
+        let summary = run(&consensus, &library, None, None, None, &out_dir, &opts).unwrap();
+        assert_eq!(summary.fdr.target_features, 0);
+        assert_eq!(summary.rt_model_entries, 0);
+        let calibration = fs::read_to_string(out_dir.join("library-fdr-calibration.csv")).unwrap();
+        assert!(calibration.starts_with("score_threshold,targets,decoys,total_features,estimated_fdr,qvalue_running_min\n"));
+        let candidates = fs::read_to_string(out_dir.join("library-candidates.csv")).unwrap();
+        assert!(candidates.contains("tdc_outcome"));
+        assert!(candidates.contains("no_rt_model"));
+        let summary_json = fs::read_to_string(out_dir.join("library-match-summary.json")).unwrap();
+        assert!(summary_json.contains("\"fdr\""));
+        assert!(summary_json.contains("\"rt\""));
+        assert!(summary_json.contains("conservative tie") || summary_json.contains("decoy wins ties"));
     }
 }

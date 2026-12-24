@@ -323,8 +323,10 @@ is handled inside the store. On API startup, any job or run left
 
 - `POST /api/runs/{id}/library-match` creates a `library_match` job (Rust
   `imat-engine library-match`) using the run's consensus TSV, assignments and
-  work root; outputs `<run>/library/<polarity>/library-candidates.csv`,
-  `library-compounds-candidates.csv`, `library-match-summary.json`.
+  work root; optional `rt_model` passes `--rt-model <tsv>` (e.g. a release
+  `rt-model.tsv`). Outputs `<run>/library/<polarity>/library-candidates.csv`,
+  `library-compounds-candidates.csv`, `library-fdr-calibration.csv`,
+  `library-match-summary.json` (schema 1.2 with TDC q-values and RT status).
 - `GET /api/libraries` returns configured library folders from
   `--library-dir`.
 - `GET /api/runs/{id}/library-candidates` serves the latest succeeded library
@@ -341,6 +343,30 @@ is handled inside the store. On API startup, any job or run left
   returns paths/counts plus `download_path`.
 - `GET /api/runs/{id}/library-export/{export_id}/download` returns the TSV as
   an attachment. Export ids are validated to `[A-Za-z0-9_-]+`.
+- Versioned releases:
+  - `GET /api/library-releases/sources` lists succeeded runs with accepted
+    candidates and counts by polarity;
+  - `POST /api/library-releases` merges accepted candidates across `run_ids`
+    (empty = all eligible runs) into an immutable directory
+    `<data-dir>/library-releases/<release-id>/` with
+    `library-release-entries.tsv` (33 columns),
+    `rt-model.tsv` (median/MAD model over repeated runs per entry) and
+    `library-release.json` (counts, merge policy, file SHA-256, limitations).
+    Version optional (auto `vN`), validated `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`,
+    unique (409 on duplicate). `min_rt_model_observations` defaults to 2.
+  - `GET /api/library-releases`, `GET /api/library-releases/{id}`, and
+    attachment downloads `/download` (entries TSV), `/rt-model` (TSV),
+    `/manifest` (JSON). Release records live in `library_releases`
+    (SQLite/PostgreSQL); files stay under the local data directory.
+  - Merged entries aggregate n_runs/n_acceptances, scores, min TDC q-value,
+    RT median/MAD, reviewers, run-prefixed notes, flags and licence fields;
+    rejected/deferred reviews are excluded; missing candidate rows are kept
+    with `candidate_row_missing`.
+  - An RT model row is emitted only when an entry has at least
+    `min_rt_model_observations` distinct accepted runs; tolerance is
+    `max(30 s, 3 * 1.4826 * MAD)`. Passing a release's `rt_model_path` as
+    `rt_model` annotates future library matches; RT model is not RT
+    prediction and is scoped to the observed LC method/polarity.
 - Curation is local single-reviewer state; exports preserve per-row reviewer,
   notes, evidence scores, status, flags and library provenance/licence text.
   Exporting an empty accepted set returns 400. See
@@ -366,7 +392,9 @@ that has already exited is ignored.
   (`deploy/`).
 - Implemented in M4 so far: live projects view, live run result summaries and
   charts, MS1–MS2 assignment browser with ambiguity-quality filters, Parquet
-  table browser via the table API, spectral/compound library matching, and a
-  curation review queue with auditable TSV library export.
+  table browser via the table API, spectral/compound library matching, a
+  curation review queue with auditable TSV library export, TDC q-value
+  calibration, RT-model annotation, and versioned multi-run library releases.
 - Still later: authentication/multi-tenancy, live run detail plotting for all
-  artifact columns, calibrated FDR/RT scoring, and desktop installers.
+  artifact columns, independently benchmarked FDR/RT models, bulk review UX,
+  and desktop installers.

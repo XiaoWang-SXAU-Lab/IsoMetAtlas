@@ -6,6 +6,24 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
 
 ### Added
 
+- **TDC q-value calibration + RT-model annotation + versioned multi-run library
+  releases** (2026-12-24): Rust `library-match` schema 1.2 adds feature-level
+  target-decoy competition (`tdc_outcome`, `fdr_qvalue`, conservative decoy
+  tie rule, `library-fdr-calibration.csv`, TDC counts in summary) and optional
+  `--rt-model` annotation (`rt_reference_seconds`, `rt_error_seconds`,
+  `rt_tolerance_seconds`, `rt_status` for spectrum and compound candidates).
+  Go/API adds `rt_model` pass-through, `library_releases` store,
+  `/api/library-releases/sources`, create/list/get and entries/RT-model/manifest
+  downloads; releases merge accepted candidates across runs by library
+  identity (33-column entries TSV with aggregate scores/provenance/notes,
+  RT model rows only for entries with repeated independent-run RT and
+  `max(30 s, 3×1.4826×MAD)` tolerance, SHA-256 manifest, auto `vN` or custom
+  version). New `LiveLibraryRelease.vue` panel publishes and downloads
+  immutable releases; `LiveLibraryReview.vue` shows FDR/RT columns and can
+  select a release RT model when starting a match. Verified by 63 Rust tests,
+  Go manager/API tests, real-run release/download browser QA at 1440 px/390 px
+  (0 errors, no overflow) and real RT-model application (3 evaluated rows
+  consistent). Details: `docs/library-matching-20261224.md`.
 - **Library candidate curation + auditable ¹³C library export** (backend + web):
   new `library_reviews` store table (SQLite/PostgreSQL upsert), review/candidate
   APIs (`GET /api/libraries`, `GET /api/runs/{id}/library-candidates`,
