@@ -28,12 +28,14 @@ func main() {
 	engineBin := flag.String("engine-bin", envOr("ISOMETATLAS_ENGINE_BIN", filepath.Join(buildRoot, "bin", engineName)), "Rust engine binary")
 	dockerBin := flag.String("docker-bin", envOr("ISOMETATLAS_DOCKER_BIN", "docker"), "docker executable")
 	openmsRoot := flag.String("openms-root", envOr("ISOMETATLAS_OPENMS_ROOT", ""), "native OpenMS root (bin/, lib/, share/OpenMS); empty uses Docker")
+	dbURL := flag.String("db-url", envOr("ISOMETATLAS_DATABASE_URL", ""), "PostgreSQL DSN; empty uses local SQLite <data-dir>/isometatlas.db")
 	webDir := flag.String("web-dir", envOr("ISOMETATLAS_WEB_DIR", filepath.Join(buildRoot, "web-dist")), "built Vue directory")
 	maxJobs := flag.Int("max-jobs", 2, "maximum concurrently executing jobs")
 	flag.Parse()
 
 	manager, err := jobs.NewManager(jobs.Config{
 		DataDir:           *dataDir,
+		DatabaseURL:       *dbURL,
 		EngineBin:         *engineBin,
 		DockerBin:         *dockerBin,
 		OpenMSRoot:        *openmsRoot,

@@ -1,0 +1,17 @@
+.git
+.DS_Store
+work
+node_modules
+web/node_modules
+web/dist
+engine/target
+engine/target_synced_legacy
+backend/bin
+review-probes
+review-tmp
+tools
+figure*
+figures
+docs
+GWAS_Studio*
+*.zip

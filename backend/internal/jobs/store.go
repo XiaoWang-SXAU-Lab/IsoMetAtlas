@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 
+	_ "github.com/jackc/pgx/v5/stdlib"
 	_ "modernc.org/sqlite"
 )
 
@@ -16,34 +18,93 @@ import (
 // file keeps local desktop deployments simple while still recording every
 // mutation through durable transactions (no whole-file rewrites).
 type Store struct {
-	db *sql.DB
-	mu sync.Mutex
+	db     *sql.DB
+	driver string
+	mu     sync.Mutex
 }
 
+// NewStore opens the local desktop SQLite store.
 func NewStore(path string) (*Store, error) {
-	if strings.TrimSpace(path) == "" {
-		return nil, fmt.Errorf("store path is required")
+	return newStore("sqlite", path)
+}
+
+// NewPostgresStore opens a PostgreSQL-backed store for server deployments.
+func NewPostgresStore(dsn string) (*Store, error) {
+	if strings.TrimSpace(dsn) == "" {
+		return nil, fmt.Errorf("postgres dsn is required")
 	}
-	if path != ":memory:" && !strings.HasPrefix(path, "file:") {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return nil, fmt.Errorf("create store directory: %w", err)
+	return newStore("pgx", dsn)
+}
+
+func newStore(driver, dsn string) (*Store, error) {
+	if driver == "sqlite" {
+		path := dsn
+		if strings.TrimSpace(path) == "" {
+			return nil, fmt.Errorf("store path is required")
+		}
+		if path != ":memory:" && !strings.HasPrefix(path, "file:") {
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				return nil, fmt.Errorf("create store directory: %w", err)
+			}
+		}
+	} else if strings.TrimSpace(dsn) == "" {
+		return nil, fmt.Errorf("postgres dsn is required")
+	}
+	db, err := sql.Open(driver, dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open %s store: %w", driver, err)
+	}
+	if driver == "sqlite" {
+		db.SetMaxOpenConns(1)
+		if _, err := db.Exec(`PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;`); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("configure sqlite store: %w", err)
+		}
+	} else {
+		db.SetMaxOpenConns(8)
+		if err := db.Ping(); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("connect postgres store: %w", err)
 		}
 	}
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		return nil, fmt.Errorf("open sqlite store: %w", err)
-	}
-	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(`PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;`); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("configure sqlite store: %w", err)
-	}
-	s := &Store{db: db}
+	s := &Store{db: db, driver: driver}
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return s, nil
+}
+
+// q rewrites SQLite-style ? placeholders to PostgreSQL $1..$n placeholders.
+func (s *Store) q(query string) string {
+	if s.driver != "pgx" {
+		return query
+	}
+	var b strings.Builder
+	b.Grow(len(query) + 8)
+	index := 0
+	for i := 0; i < len(query); i++ {
+		if query[i] == '?' {
+			index++
+			b.WriteByte('$')
+			b.WriteString(strconv.Itoa(index))
+			continue
+		}
+		b.WriteByte(query[i])
+	}
+	return b.String()
+}
+
+func (s *Store) exec(query string, args ...any) (sql.Result, error) {
+	return s.db.Exec(s.q(query), args...)
+}
+
+func (s *Store) query(query string, args ...any) (*sql.Rows, error) {
+	return s.db.Query(s.q(query), args...)
+}
+
+func (s *Store) queryRow(query string, args ...any) *sql.Row {
+	return s.db.QueryRow(s.q(query), args...)
 }
 
 func (s *Store) Close() error {
@@ -121,7 +182,7 @@ func (s *Store) migrate() error {
 		`CREATE INDEX IF NOT EXISTS idx_runs_project ON runs(project_id);`,
 	}
 	for _, stmt := range stmts {
-		if _, err := s.db.Exec(stmt); err != nil {
+		if _, err := s.exec(stmt); err != nil {
 			return fmt.Errorf("migrate store: %w", err)
 		}
 	}
@@ -160,7 +221,7 @@ func (s *Store) Save(j *Job) error {
 	if j.ExitCode != nil {
 		exitCode = *j.ExitCode
 	}
-	_, err := s.db.Exec(`
+	_, err := s.exec(`
 		INSERT INTO jobs (
 			id, kind, status, created_at, started_at, finished_at,
 			request_json, command_json, run_dir, log_path, exit_code, error,
@@ -216,7 +277,7 @@ const jobColumns = `id, kind, status, created_at, started_at, finished_at,
 func (s *Store) Get(id string) (*Job, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	row := s.db.QueryRow(`SELECT `+jobColumns+` FROM jobs WHERE id = ?`, id)
+	row := s.queryRow(`SELECT `+jobColumns+` FROM jobs WHERE id = ?`, id)
 	j, err := scanJob(row)
 	if err != nil {
 		return nil, false
@@ -246,7 +307,7 @@ func (s *Store) ListJobs(projectID, runID string) []*Job {
 		query += " WHERE " + strings.Join(where, " AND ")
 	}
 	query += " ORDER BY created_at DESC, id DESC"
-	rows, err := s.db.Query(query, args...)
+	rows, err := s.query(query, args...)
 	if err != nil {
 		return []*Job{}
 	}
@@ -270,7 +331,7 @@ func (s *Store) CreateProject(p *Project) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(
+	_, err := s.exec(
 		`INSERT INTO projects (id, name, description, reference_sample, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?)`,
 		p.ID, p.Name, p.Description, p.ReferenceSample, p.CreatedAt, p.UpdatedAt,
@@ -292,7 +353,7 @@ func scanProject(scanner interface{ Scan(...any) error }) (*Project, error) {
 func (s *Store) GetProject(id string) (*Project, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	row := s.db.QueryRow(
+	row := s.queryRow(
 		`SELECT id, name, description, reference_sample, created_at, updated_at FROM projects WHERE id = ?`, id)
 	p, err := scanProject(row)
 	if err != nil {
@@ -304,7 +365,7 @@ func (s *Store) GetProject(id string) (*Project, bool) {
 func (s *Store) ListProjects() []*Project {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, err := s.db.Query(
+	rows, err := s.query(
 		`SELECT id, name, description, reference_sample, created_at, updated_at FROM projects ORDER BY created_at DESC, id DESC`)
 	if err != nil {
 		return []*Project{}
@@ -327,7 +388,7 @@ func (s *Store) UpdateProject(p *Project) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res, err := s.db.Exec(
+	res, err := s.exec(
 		`UPDATE projects SET name = ?, description = ?, reference_sample = ?, updated_at = ? WHERE id = ?`,
 		p.Name, p.Description, p.ReferenceSample, p.UpdatedAt, p.ID,
 	)
@@ -348,7 +409,7 @@ func (s *Store) AddSample(sample *Sample) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`
+	_, err := s.exec(`
 		INSERT INTO samples (
 			project_id, sample_id, role, group_name, polarity, normalized_id,
 			mzml_path, mzml_rel, bytes, sha256, created_at
@@ -383,7 +444,7 @@ func scanSample(scanner interface{ Scan(...any) error }) (*Sample, error) {
 func (s *Store) GetSample(projectID, sampleID string) (*Sample, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	row := s.db.QueryRow(
+	row := s.queryRow(
 		`SELECT `+sampleColumns+` FROM samples WHERE project_id = ? AND (sample_id = ? OR normalized_id = ?) LIMIT 1`,
 		projectID, sampleID, sampleID,
 	)
@@ -397,7 +458,7 @@ func (s *Store) GetSample(projectID, sampleID string) (*Sample, bool) {
 func (s *Store) ListSamples(projectID string) []*Sample {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, err := s.db.Query(
+	rows, err := s.query(
 		`SELECT `+sampleColumns+` FROM samples WHERE project_id = ? ORDER BY polarity, sample_id`, projectID)
 	if err != nil {
 		return []*Sample{}
@@ -417,7 +478,7 @@ func (s *Store) ListSamples(projectID string) []*Sample {
 func (s *Store) DeleteSample(projectID, sampleID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res, err := s.db.Exec(`DELETE FROM samples WHERE project_id = ? AND sample_id = ?`, projectID, sampleID)
+	res, err := s.exec(`DELETE FROM samples WHERE project_id = ? AND sample_id = ?`, projectID, sampleID)
 	if err != nil {
 		return fmt.Errorf("delete sample: %w", err)
 	}
@@ -435,7 +496,7 @@ func (s *Store) SaveRun(run *Run) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`
+	_, err := s.exec(`
 		INSERT INTO runs (
 			id, project_id, status, created_at, started_at, finished_at,
 			config_json, reference_sample, manifest_path, work_root, run_dir,
@@ -483,7 +544,7 @@ const runColumns = `id, project_id, status, created_at, started_at, finished_at,
 func (s *Store) GetRun(id string) (*Run, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	row := s.db.QueryRow(`SELECT `+runColumns+` FROM runs WHERE id = ?`, id)
+	row := s.queryRow(`SELECT `+runColumns+` FROM runs WHERE id = ?`, id)
 	run, err := scanRun(row)
 	if err != nil {
 		return nil, false
@@ -501,7 +562,7 @@ func (s *Store) ListRuns(projectID string) []*Run {
 		args = append(args, projectID)
 	}
 	query += ` ORDER BY created_at DESC, id DESC`
-	rows, err := s.db.Query(query, args...)
+	rows, err := s.query(query, args...)
 	if err != nil {
 		return []*Run{}
 	}

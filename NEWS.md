@@ -6,6 +6,18 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
 
 ### Added
 
+- **Evidence browsers + Parquet support** (web/backend): `/api/jobs/{id}/tables`
+  and `/api/jobs/{id}/table` now list and page `.parquet` files (pure-Go
+  parquet-go reader) alongside CSV/TSV; `LiveEvidenceBrowser.vue` adds an
+  MS1–MS2 assignment viewer with quality filters, ambiguity/shared-row
+  highlighting, paging and CSV/Parquet source selection, plus a generic
+  Parquet browser.
+- **PostgreSQL store + server deployment**: `--db-url` /
+  `ISOMETATLAS_DATABASE_URL` switches the Go store to PostgreSQL (pgx stdlib,
+  automatic schema migration, placeholder rebinding); SQLite stays the default
+  for desktop. Adds `deploy/Dockerfile` (Node + Rust + Go + Vue), entrypoint,
+  `deploy/docker-compose.yml` (PostgreSQL 16 + API + data volume + native
+  OpenMS mount) and `deploy/README.md`.
 - **Live run results endpoint and charts**: `GET /api/runs/{id}/results`
   aggregates stored run summaries (FeatureFinder, consensus status + CONSENSUS
   TSV feature counts, association batch summary, isotope, MS2 mirror, feature

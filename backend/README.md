@@ -57,7 +57,12 @@ that contains `bin/`, `lib/` and `share/OpenMS`:
 
 Environment equivalents: `ISOMETATLAS_ADDR`, `ISOMETATLAS_DATA_DIR`,
 `ISOMETATLAS_BUILD_ROOT`, `ISOMETATLAS_ENGINE_BIN`, `ISOMETATLAS_DOCKER_BIN`,
-`ISOMETATLAS_OPENMS_ROOT`, `ISOMETATLAS_WEB_DIR`.
+`ISOMETATLAS_OPENMS_ROOT`, `ISOMETATLAS_WEB_DIR`, `ISOMETATLAS_DATABASE_URL`.
+
+`--db-url` / `ISOMETATLAS_DATABASE_URL` selects PostgreSQL (server deployments);
+when empty the API uses the local SQLite store at
+`<data-dir>/isometatlas.db`. See `deploy/README.md` for the server image and
+Docker Compose stack (PostgreSQL + Go API + Rust engine + built Vue UI).
 
 ## API
 
@@ -277,12 +282,15 @@ context.
 Both jobs require a new or empty output directory. Their artifacts are the
 CSV/JSON files listed in `engine/README.md`.
 
-### Evidence tables
+### Evidence tables (CSV / TSV / Parquet)
 
-`/tables` lists CSV/TSV files under the job run directory. `/table` reads one
-page (limit 1–1000, default 100) with optional exact-value column filtering and
-returns `{columns, rows, total, offset, limit}`. Paths are resolved inside the
-job run directory; absolute paths and `..`/symlink escapes are rejected.
+`/tables` lists CSV, TSV and `.parquet` files under the job run directory.
+`/table` reads one page (limit 1–1000, default 100) with optional exact-value
+column filtering and returns `{columns, rows, total, offset, limit}`. CSV/TSV
+is read with the standard library; Parquet is decoded with pure-Go
+`parquet-go` (values are stringified, nulls become empty strings). Paths are
+resolved inside the job run directory; absolute paths and `..`/symlink escapes
+are rejected.
 
 ## Storage
 
@@ -296,10 +304,13 @@ projects/<project-id>/runs/...    immutable run directories and artifacts
 tmp/                              transient upload files (removed after ingest)
 ```
 
-SQLite is the local desktop store and replaces the earlier `jobs.json` atomic
-rewrite. On API startup, any job or run left `queued`/`running` by a crash or
-restart is marked failed with an "interrupted by API restart" error, and both
-can be retried explicitly. PostgreSQL for server deployments is still later.
+The local desktop store is SQLite (`<data-dir>/isometatlas.db`) and replaces
+the earlier `jobs.json` atomic rewrite. Setting `--db-url` /
+`ISOMETATLAS_DATABASE_URL` switches the same schema and store methods to
+PostgreSQL (`pgx` stdlib driver) for server deployments; placeholder rebinding
+is handled inside the store. On API startup, any job or run left
+`queued`/`running` by a crash or restart is marked failed with an
+"interrupted by API restart" error, and both can be retried explicitly.
 
 ## Cancellation
 
@@ -317,6 +328,10 @@ that has already exited is ignored.
 - Implemented in M3: project/sample CRUD, mzML upload/register with SHA-256,
   reference sample selection, full-run pipeline orchestration, per-step child
   jobs/logs/artifacts/tables, cancellation, retries and restart recovery, SQLite
-  persistence.
-- Still later: PostgreSQL/server deployment, authentication/multi-tenancy,
-  Parquet/feature-table browsing and Vue upload/run screens (M4).
+  persistence, PostgreSQL store option and server Docker/Compose deployment
+  (`deploy/`).
+- Implemented in M4 so far: live projects view, live run result summaries and
+  charts, MS1–MS2 assignment browser with ambiguity-quality filters, and
+  Parquet table browser via the table API.
+- Still later: authentication/multi-tenancy, live run detail plotting for all
+  artifact columns, and desktop installers.

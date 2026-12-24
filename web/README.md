@@ -151,6 +151,11 @@ workbench topbar and directly at `#/backend` (aliases `#/live`, `#/projects`).
   feature counts, MS2 assignment outcomes per sample, isotope chains/pairs,
   MS2 mirror statuses and feature-network edges by relation kind, with
   fullscreen/reset via `ChartCard` and missing-artifact warnings.
+- **evidence browsers** (`LiveEvidenceBrowser.vue`): MS1–MS2 assignment table
+  with `assignment_quality` filter, ambiguity/shared row highlighting, paging,
+  and CSV/Parquet source selection; plus a generic Parquet artifact browser.
+  Both use `/api/jobs/{id}/tables` and `/api/jobs/{id}/table` (backend now
+  reads `.parquet` with parquet-go and lists it with CSV/TSV).
 
 In Vite dev/preview the `/api` proxy forwards to `127.0.0.1:8080` (configured in
 `vite.config.js`). Start the API with `isometatlas-api --addr 127.0.0.1:8080`

@@ -22,7 +22,17 @@
   `web/src/backend/LiveRunResults.vue` 在 run 详情下显示 6 个统计卡 + 5 张 ECharts
   （consensus、MS2 assignment outcomes、isotope chains/pairs、MS2 mirror、network
   edges by kind；ChartCard 支持全屏/重置），QA fixture 验证 5 图 6 卡无报错。
-- 未完成：Parquet viewer、MS1/MS2 assignment viewer、Postgres/auth。
+- 追加（第 3 项）：后端 `/tables`/`/table` 支持 `.parquet`（纯 Go `parquet-go` v0.25.0，字符串化/空值），
+  分页/精确过滤与 CSV/TSV 同契约；新增 `LiveEvidenceBrowser.vue`：MS1–MS2 assignment
+  viewer（按 `assignment_quality` 过滤、ambiguous/shared 行高亮、分页、CSV/Parquet 源切换）
+  + 通用 Parquet 浏览器。QA fixture 真实 `.parquet` 表验证 6 行读取/过滤/移动端无溢出。
+- 追加（第 4 项）：Store 支持 PostgreSQL（`--db-url` / `ISOMETATLAS_DATABASE_URL`，
+  `pgx/v5/stdlib` `$n` 占位符重写；SQLite 默认不变）；新增
+  `deploy/Dockerfile`（Node web build + Rust engine + Go API + Vue）、`deploy/entrypoint.sh`、
+  `deploy/docker-compose.yml`（PostgreSQL 16 + API 卷/OpenMS native root 挂载）、
+  `deploy/README.md`、根 `.dockerignore`。PostgreSQL store 用临时 Docker 容器
+  `postgres:16-alpine` 跑了真实集成测试（项目/样本/job/run 读写 + upsert）通过。
+- 未完成：auth/多租户、desktop installers。
 
 ## 2026-12-24 M3 Go API 编排补完（SQLite / 上传注册 / 完整 run / 重试恢复）
 

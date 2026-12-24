@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -93,5 +94,96 @@ func TestStorePersistsProjectsSamplesRunsAndJobs(t *testing.T) {
 	}
 	if len(data) == 0 {
 		t.Fatal("empty run JSON")
+	}
+}
+
+func TestPostgresStoreIntegration(t *testing.T) {
+	dsn := os.Getenv("ISOMETATLAS_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set ISOMETATLAS_TEST_DATABASE_URL to run PostgreSQL integration test")
+	}
+	store, err := NewPostgresStore(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	suffix := randomHex(4)
+	project := &Project{ID: "pg-proj-" + suffix, Name: "PG project", Description: "postgres integration", CreatedAt: now(), UpdatedAt: now()}
+	if err := store.CreateProject(project); err != nil {
+		t.Fatal(err)
+	}
+	sample := &Sample{
+		ProjectID: project.ID, SampleID: "QC_01", Role: "qc", Group: "QC", Polarity: "neg",
+		NormalizedID: "QC_01", MzMLPath: "/tmp/QC_01.mzML", MzMLRel: "mzml/neg/QC_01.mzML",
+		Bytes: 42, SHA256: "abc", CreatedAt: now(),
+	}
+	if err := store.AddSample(sample); err != nil {
+		t.Fatal(err)
+	}
+	job := &Job{
+		ID: "pg-job-" + suffix, Kind: "isotope_pairing", Status: StatusFailed, CreatedAt: now(),
+		Request:   map[string]any{"out_dir": "/tmp/out", "min_enrichment": float64(1.5)},
+		ProjectID: project.ID, RunID: "pg-run-" + suffix, Attempt: 1, Error: "failed for test",
+	}
+	if err := store.Save(job); err != nil {
+		t.Fatal(err)
+	}
+	run := &Run{
+		ID: "pg-run-" + suffix, ProjectID: project.ID, Status: StatusFailed, CreatedAt: now(),
+		Config: PipelineConfig{Polarity: "neg", Workers: 2, Network: map[string]any{"min_correlation": 0.75}},
+		Steps:  []RunStep{{Key: "featurefinder", Kind: "openms_featurefinder", Status: StepFailed}},
+	}
+	if err := store.SaveRun(run); err != nil {
+		t.Fatal(err)
+	}
+	gotProject, ok := store.GetProject(project.ID)
+	if !ok || gotProject.Name != "PG project" {
+		t.Fatalf("project not read back: %+v", gotProject)
+	}
+	gotSample, ok := store.GetSample(project.ID, "QC_01")
+	if !ok || gotSample.SHA256 != "abc" || gotSample.Bytes != 42 {
+		t.Fatalf("sample not read back: %+v", gotSample)
+	}
+	gotJob, ok := store.Get(job.ID)
+	if !ok || gotJob.Status != StatusFailed || gotJob.ProjectID != project.ID || gotJob.Kind != "isotope_pairing" {
+		t.Fatalf("job not read back: %+v", gotJob)
+	}
+	gotRun, ok := store.GetRun(run.ID)
+	if !ok || gotRun.Status != StatusFailed || len(gotRun.Steps) != 1 || gotRun.Config.Workers != 2 {
+		t.Fatalf("run not read back: %+v", gotRun)
+	}
+	if jobs := store.ListJobs(project.ID, run.ID); len(jobs) != 1 || jobs[0].ID != job.ID {
+		t.Fatalf("filtered jobs not read back: %+v", jobs)
+	}
+	if runs := store.ListRuns(project.ID); len(runs) != 1 || runs[0].ID != run.ID {
+		t.Fatalf("runs not read back: %+v", runs)
+	}
+	// Retry-style update of the same job and run must upsert, not duplicate.
+	job.Status = StatusSucceeded
+	if err := store.Save(job); err != nil {
+		t.Fatal(err)
+	}
+	run.Status = StatusSucceeded
+	if err := store.SaveRun(run); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := store.Get(job.ID); got == nil || got.Status != StatusSucceeded {
+		t.Fatalf("job upsert failed: %+v", got)
+	}
+	if got, _ := store.GetRun(run.ID); got == nil || got.Status != StatusSucceeded {
+		t.Fatalf("run upsert failed: %+v", got)
+	}
+}
+
+func TestRebindPlaceholders(t *testing.T) {
+	store := &Store{driver: "pgx"}
+	got := store.q("SELECT * FROM jobs WHERE id = ? AND project_id = ? AND kind = ?")
+	want := "SELECT * FROM jobs WHERE id = $1 AND project_id = $2 AND kind = $3"
+	if got != want {
+		t.Fatalf("rebind got %q want %q", got, want)
+	}
+	sqlite := &Store{driver: "sqlite"}
+	if sqlite.q("SELECT ?") != "SELECT ?" {
+		t.Fatal("sqlite query must stay unchanged")
 	}
 }

@@ -20,6 +20,7 @@ import {
 } from '@phosphor-icons/vue'
 import { api } from '../api'
 import LiveRunResults from './LiveRunResults.vue'
+import LiveEvidenceBrowser from './LiveEvidenceBrowser.vue'
 
 const healthOk = ref(false)
 const healthChecking = ref(false)
@@ -947,6 +948,7 @@ onBeforeUnmount(() => {
                   </ol>
 
                   <LiveRunResults :run="run" />
+                  <LiveEvidenceBrowser :run="run" :jobs="runJobs" />
 
                   <div v-if="activeJobId" class="job-inspector">
                     <header class="job-inspector-head">

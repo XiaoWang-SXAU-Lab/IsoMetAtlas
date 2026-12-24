@@ -75,7 +75,12 @@ func (s *Server) getTable(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	t, err := readTable(path, offset, limit, r.URL.Query().Get("filter_col"), r.URL.Query().Get("filter_value"))
+	var t *tableResponse
+	if isParquetFile(path) {
+		t, err = readParquetTable(path, offset, limit, r.URL.Query().Get("filter_col"), r.URL.Query().Get("filter_value"))
+	} else {
+		t, err = readTable(path, offset, limit, r.URL.Query().Get("filter_col"), r.URL.Query().Get("filter_value"))
+	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -130,7 +135,7 @@ func collectTables(root string) ([]tableInfo, error) {
 
 func isTableFile(path string) bool {
 	ext := strings.ToLower(filepath.Ext(path))
-	return ext == ".csv" || ext == ".tsv"
+	return ext == ".csv" || ext == ".tsv" || ext == ".parquet"
 }
 
 func resolveTablePath(root, requested string) (string, error) {
@@ -160,7 +165,7 @@ func resolveTablePath(root, requested string) (string, error) {
 		return "", fmt.Errorf("table path escapes the job run directory")
 	}
 	if !isTableFile(real) {
-		return "", fmt.Errorf("only CSV/TSV tables can be read")
+		return "", fmt.Errorf("only CSV/TSV/Parquet tables can be read")
 	}
 	info, err := os.Stat(real)
 	if err != nil || info.IsDir() {

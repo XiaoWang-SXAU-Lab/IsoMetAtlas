@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/parquet-go/parquet-go"
 )
 
 func writeTable(t *testing.T, path, content string) {
@@ -95,3 +97,74 @@ func TestCollectTables(t *testing.T) {
 		t.Fatalf("unexpected tables: %v", tables)
 	}
 }
+
+type testParquetAssignment struct {
+	SampleID          string   `parquet:"sample_id"`
+	Ms2ID             string   `parquet:"ms2_id"`
+	Ms2ScanIndex      uint64   `parquet:"ms2_scan_index"`
+	PrecursorMz       *float64 `parquet:"precursor_mz,optional"`
+	BestOwner         bool     `parquet:"best_owner"`
+	AssignmentQuality string   `parquet:"assignment_quality"`
+}
+
+func TestReadParquetTablePaginationAndFilter(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "QC_01.assignments.parquet")
+	mz := 461.1105
+	rows := []testParquetAssignment{
+		{SampleID: "neg:QC_01", Ms2ID: "neg:QC_01|scan=1", Ms2ScanIndex: 1, PrecursorMz: &mz, BestOwner: true, AssignmentQuality: "unique"},
+		{SampleID: "neg:QC_01", Ms2ID: "neg:QC_01|scan=2", Ms2ScanIndex: 2, PrecursorMz: nil, BestOwner: false, AssignmentQuality: "no_feature"},
+		{SampleID: "neg:QC_01", Ms2ID: "neg:QC_01|scan=3", Ms2ScanIndex: 3, PrecursorMz: &mz, BestOwner: true, AssignmentQuality: "unique"},
+	}
+	if err := parquet.WriteFile(path, rows); err != nil {
+		t.Fatal(err)
+	}
+	all, err := readParquetTable(path, 0, 2, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"sample_id", "ms2_id", "ms2_scan_index", "precursor_mz", "best_owner", "assignment_quality"} {
+		found := false
+		for _, col := range all.Columns {
+			if col == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("missing column %q in %v", want, all.Columns)
+		}
+	}
+	if all.Total != 3 || len(all.Rows) != 2 {
+		t.Fatalf("unexpected parquet pagination: total=%d rows=%d", all.Total, len(all.Rows))
+	}
+	if all.Rows[0][0] != "neg:QC_01" || all.Rows[0][2] != "1" || all.Rows[0][1] != "neg:QC_01|scan=1" {
+		t.Fatalf("unexpected parquet row values: %v", all.Rows[0])
+	}
+	filtered, err := readParquetTable(path, 0, 10, "assignment_quality", "unique")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filtered.Total != 2 || len(filtered.Rows) != 2 {
+		t.Fatalf("unexpected parquet filter result: total=%d rows=%d", filtered.Total, len(filtered.Rows))
+	}
+	if _, err := readParquetTable(path, 0, 10, "missing", "x"); err == nil {
+		t.Fatal("expected unknown filter column error")
+	}
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "assignments"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	nested := filepath.Join(root, "assignments", "QC_01.assignments.parquet")
+	if err := parquet.WriteFile(nested, rows[:1]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolveTablePath(root, "assignments/QC_01.assignments.parquet"); err != nil {
+		t.Fatalf("parquet path rejected: %v", err)
+	}
+	tables, err := collectTables(root)
+	if err != nil || len(tables) != 1 || at(tables, 0).Path != "assignments/QC_01.assignments.parquet" {
+		t.Fatalf("parquet table not listed: %v %v", tables, err)
+	}
+}
+
+func at(tables []tableInfo, i int) tableInfo { return tables[i] }

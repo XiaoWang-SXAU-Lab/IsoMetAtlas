@@ -8,12 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
 
 type Config struct {
 	DataDir           string
+	DatabaseURL       string
 	EngineBin         string
 	DockerBin         string
 	OpenMSRoot        string
@@ -44,7 +46,13 @@ func NewManager(cfg Config) (*Manager, error) {
 	if cfg.MaxUploadBytes <= 0 {
 		cfg.MaxUploadBytes = 2 << 30
 	}
-	store, err := NewStore(filepath.Join(cfg.DataDir, "isometatlas.db"))
+	var store *Store
+	var err error
+	if strings.TrimSpace(cfg.DatabaseURL) != "" {
+		store, err = NewPostgresStore(cfg.DatabaseURL)
+	} else {
+		store, err = NewStore(filepath.Join(cfg.DataDir, "isometatlas.db"))
+	}
 	if err != nil {
 		return nil, err
 	}

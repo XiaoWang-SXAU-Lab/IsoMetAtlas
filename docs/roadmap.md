@@ -175,8 +175,9 @@ Acceptance criteria:
       (2026-12-24: failed/cancelled job/run retry; interrupted jobs/runs marked
       failed with retry hint on API startup);
 - [x] SQLite for desktop (2026-12-24);
-- [ ] PostgreSQL for server deployments (server milestone; local SQLite store
-      covers desktop);
+- [x] PostgreSQL for server deployments (2026-12-24: `--db-url` /
+      `ISOMETATLAS_DATABASE_URL`, pgx stdlib store; verified against a real
+      PostgreSQL 16 container; server image/compose under `deploy/`);
 - [x] static file serving for Vue;
 - [x] SQLite job store, process runners, artifact index.
 
@@ -191,10 +192,15 @@ Acceptance criteria:
 - [x] live-run result browser for run summaries and core evidence charts
       (2026-12-24: `GET /api/runs/{id}/results` + `LiveRunResults.vue`; shows
       consensus, MS2 assignment, isotope, mirror and network summaries);
-- [ ] live-run detail browsers for full assignment/network/annotation tables
-      (stored-evidence workbench views still read the legacy export only);
-- [ ] Parquet/feature-table browser (CSV/TSV evidence browsing is available);
-- [ ] MS1/MS2 assignment viewer with ambiguity flags;
+- [x] live-run detail browsers: MS1/MS2 assignment viewer with ambiguity
+      flags/quality filter and Parquet browser (2026-12-24:
+      `LiveEvidenceBrowser.vue`; backend `/table` reads `.parquet` with
+      parquet-go; CSV assignment rows filter on `assignment_quality`);
+- [x] Parquet/feature-table browser (2026-12-24: `.parquet` listed and paged
+      through `/api/jobs/{id}/tables` + `/table`);
+- [x] MS1/MS2 assignment viewer with ambiguity flags (2026-12-24: quality
+      filter + ambiguity/shared row highlighting; preserves no_feature /
+      no_precursor rows);
 - [ ] feature-network and annotation views with ECharts.
 
 ## M5 — Networks and annotation
@@ -237,7 +243,10 @@ Acceptance criteria:
 - parameter sensitivity and reproducibility runs;
 - package OpenMS sidecar per platform; Rust and Go binaries;
 - license/third-party notices;
-- server Docker Compose and desktop installers.
+- [x] server Docker Compose basics (`deploy/Dockerfile`, `deploy/docker-compose.yml`
+      for PostgreSQL + API + Rust engine + built Vue; native OpenMS root
+      mounted at `/opt/openms`);
+- [ ] desktop installers.
 
 ## Explicitly deferred
 
