@@ -229,12 +229,17 @@ Acceptance criteria:
 - [x] tidymass/metid `databaseClass` adapter for reusing existing
       HMDB/MassBank/MoNA/KEGG library objects
       (`docs/tidymass-library-adapter.md`, 2026-12-10);
-- [ ] spectral library matching (HMDB/MassBank/MoNA/PlantCyc/KEGG) in Rust;
+- [x] spectral library matching MVP in Rust (2026-12-24: `imat-engine
+      library-match` / `library_match` job / `POST /api/runs/{id}/library-match`;
+      canonical spectra + compounds tables, precursor ppm + MS2 cosine +
+      compound-ion exact mass candidates, shifted-decoy control; explicitly
+      not calibrated FDR/identity): `docs/library-matching-20261224.md`;
 - [x] fragment-specific ¹³C consistency checks as an opt-in
       `--fragment-shifts` mirror mode (full-dataset comparison still pending;
       see `docs/ms2-fragment-shifts-20261204.md`);
-- [ ] candidate evidence tables and curation/audit reports beyond the
-      prototype.
+- [x] candidate evidence tables (2026-12-24: `library-candidates.csv` +
+      `library-compounds-candidates.csv` + summary; real MoNA/KEGG-gmx smoke);
+- [ ] manual curation/acceptance workflow and auditable library export.
 
 ## M6 — Validation and packaging
 

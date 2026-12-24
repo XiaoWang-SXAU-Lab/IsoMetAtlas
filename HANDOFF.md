@@ -1,5 +1,38 @@
 # 开发交接 · 2026-12-02
 
+## 2026-12-24 M5 谱库匹配 MVP（Rust `library-match` + Go job/API）
+
+- 新增 `engine/src/library.rs` + CLI `imat-engine library-match`：
+  - 读 canonical `library-spectra.tsv`（CSV/TSV 引号安全；跳过 predicted/in-silico
+    默认、极性不符、<3 峰、无 precursor 且 adduct 不认识的记录并计数）；
+  - precursor 解析：有 `precursor_mz` 直接用；否则 `exact_mass + adduct` 仅对常见
+    1:1/2:1 adduct 计算（`[M+H]+/[M+Na]+/[M+NH4]+/[M-H]-/[M+FA-H]-/[M+Cl]-/...`），
+    否则显式跳过、不猜；
+  - 对 consensus features 按 C12 > QC > Other > C13 选观测样本，经 Rust assignments
+    几何匹配到 MS2 scans，mzML 提取碎片峰；MS2 sqrt 强度贪心 cosine + matched
+    fraction；precursor ppm 窗口；
+  - 同时支持 `library-compounds.tsv` 的 MS1 精确质量 + adduct 候选（二进制检索）；
+  - 输出 `library-candidates.csv`、`library-compounds-candidates.csv`、
+    `library-match-summary.json`；状态 `ms2_supported/ms2_weak/ms2_rejected/no_ms2`，
+    `decoy_cosine` 是 +2.501234 Da 确定性 decoy 控制，**不是校准 FDR**。
+  - 工具参数：`--polarity`、`--precursor-tol-ppm`、`--fragment-tol-ppm`、`--min-cosine`、
+    `--min-matched-fraction`、`--top-candidates`、`--top-compounds`、
+    `--include-predicted`、`--include-no-ms2` 等；Rust 测试 59 个通过。
+- Go：新增 job kind `library_match`（`buildLibraryMatchJob`）；`POST /api/jobs` 可创建；
+  新增 `CreateRunLibraryMatch` + `POST /api/runs/{id}/library-match`，自动填入 run 的
+  consensus TSV / assignments_dir / work_root，输出 `<run>/library/<polarity>/`；
+  `RetryJob` 允许非 run-step 的 library job（重试时 out_dir 加 `-retry-*` 后缀）。
+  Go `go test ./...` 通过。
+- 真实库准备（缓存，不进 repo）：用 `scripts/tidymass_adapter.py` 从旧 handoff 导出
+  `~/Library/Caches/IsoMetAtlas/libraries/mona-tidymass`（5,000 MoNA spectra，14 MB，
+  1,987 条 negative 可用）与 `kegg-gmx-ms1-tidymass`（1,308 compounds，3,924 个
+  negative compound ions）。
+- 真实 native 4-run run 上通过 API 运行 library_match：约 2 s；62,287 features / 2,958
+  有 MS2；1,186 tested pairs → 833 行候选（454 supported、127 weak、252 rejected），
+  315 个 feature 有候选；compound-ion 候选 9,718 行 / 6,556 features。文档
+  `docs/library-matching-20261224.md`。
+- 未完成：校准 FDR、RT 模型、人工审查/接受工作流与建库导出、前端 library 结果浏览器。
+
 ## 2026-12-24 原生 OpenMS 3.6.0 环境与真实 native 全链路验证
 
 - 用 micromamba 2.10.0（装在 build root `tools/micromamba/bin/micromamba`）跑

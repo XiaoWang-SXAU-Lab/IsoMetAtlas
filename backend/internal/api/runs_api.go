@@ -88,3 +88,16 @@ func (s *Server) runResults(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, results)
 }
+
+func (s *Server) runLibraryMatch(w http.ResponseWriter, r *http.Request) {
+	var req map[string]any
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	job, err := s.manager.CreateRunLibraryMatch(r.PathValue("id"), req)
+	if err != nil {
+		writeMappedError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, job)
+}

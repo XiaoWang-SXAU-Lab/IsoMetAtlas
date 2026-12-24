@@ -95,6 +95,7 @@ POST   /api/runs/{id}/cancel
 POST   /api/runs/{id}/retry
 GET    /api/runs/{id}/jobs
 GET    /api/runs/{id}/results                   run summary artifacts for result browsers
+POST   /api/runs/{id}/library-match              start a library_match job for a succeeded run
 GET    /                                        built Vue app (SPA fallback)
 ```
 

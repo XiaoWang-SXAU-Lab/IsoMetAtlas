@@ -6,6 +6,20 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
 
 ### Added
 
+- **Rust spectral/compound library matching MVP**: `imat-engine library-match`
+  reads canonical `library-spectra.tsv` and optional `library-compounds.tsv`,
+  resolves observed MS2 scans through Rust assignments and native mzML, scores
+  precursor-matched candidates with sqrt-intensity fragment cosine + matched
+  fraction, and emits auditable `library-candidates.csv`,
+  `library-compounds-candidates.csv` and `library-match-summary.json` with
+  status classes, provenance, explicit missing-precursor/predicted-spectrum
+  skips and a deterministic shifted-decoy control (not calibrated FDR).
+  Go job kind `library_match` and `POST /api/runs/{id}/library-match` fill run
+  consensus/assignments/work-root automatically. Real smoke on the native
+  4-run project against cached MoNA + KEGG-gmx libraries: 1,186 tested pairs →
+  833 candidate rows (454 supported / 127 weak / 252 rejected), 315 features
+  with candidates, 9,718 compound-ion candidates in ~2 s.
+  Details: `docs/library-matching-20261224.md`.
 - **Native OpenMS 3.6.0 bundle + verified native real-data run**: built an
   osx-arm64 runtime environment at `~/Library/Caches/IsoMetAtlas/openms-3.6.0`
   (FeatureFinderMetabo, FeatureLinkerUnlabeledKD, TextExporter and related

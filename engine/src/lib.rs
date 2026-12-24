@@ -9,6 +9,7 @@ pub mod batch;
 pub mod export;
 pub mod features;
 pub mod isotope;
+pub mod library;
 pub mod ms2_mirror;
 pub mod mzml;
 pub mod network;

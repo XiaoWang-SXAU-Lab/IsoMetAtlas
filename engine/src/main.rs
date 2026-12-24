@@ -37,6 +37,8 @@ enum Command {
     Ms2Spectrum(Ms2SpectrumArgs),
     /// Build a co-elution feature network (isotopes, adducts, ISF, recurrent ions).
     FeatureNetwork(FeatureNetworkArgs),
+    /// Search canonical spectral/compound libraries against consensus features and MS2 scans.
+    LibraryMatch(LibraryMatchArgs),
 }
 
 #[derive(Debug, Args)]
@@ -145,6 +147,96 @@ struct IsotopeArgs {
     /// Maximum pair candidates emitted per light feature.
     #[arg(long, default_value_t = 10)]
     max_candidates_per_light: usize,
+}
+
+#[derive(Debug, Args)]
+struct LibraryMatchArgs {
+    /// OpenMS consensus TSV with feature m/z/RT and sample intensities.
+    #[arg(long)]
+    consensus: PathBuf,
+    /// Canonical spectral library TSV (library-spectra.tsv).
+    #[arg(long)]
+    spectra: PathBuf,
+    /// Optional canonical compound metadata TSV (library-compounds.tsv).
+    #[arg(long)]
+    compounds: Option<PathBuf>,
+    /// Directory containing `<polarity>/<sample>.assignments.csv` (from associate-batch).
+    #[arg(long)]
+    assignments_dir: Option<PathBuf>,
+    /// Local work root used to resolve mzML paths from consensus MAP rows.
+    #[arg(long)]
+    work_root: Option<PathBuf>,
+    /// Output directory; must be new or empty.
+    #[arg(long)]
+    out_dir: PathBuf,
+    /// Query polarity: neg, pos or both.
+    #[arg(long, default_value = "neg")]
+    polarity: String,
+    /// Precursor m/z tolerance in ppm.
+    #[arg(long, default_value_t = 10.0)]
+    precursor_tol_ppm: f64,
+    /// MS2 fragment m/z tolerance in ppm.
+    #[arg(long, default_value_t = 20.0)]
+    fragment_tol_ppm: f64,
+    /// Minimum MS2 cosine for a supported candidate.
+    #[arg(long, default_value_t = 0.5)]
+    min_cosine: f64,
+    /// Minimum matched fragment fraction for a supported candidate.
+    #[arg(long, default_value_t = 0.1)]
+    min_matched_fraction: f64,
+    /// Maximum candidate rows retained per feature.
+    #[arg(long, default_value_t = 5)]
+    top_candidates: usize,
+    /// Maximum compound-ion candidates retained per feature.
+    #[arg(long, default_value_t = 3)]
+    top_compounds: usize,
+    /// Maximum MS2 scans compared per feature.
+    #[arg(long, default_value_t = 2)]
+    max_scans_per_feature: usize,
+    /// Top peaks retained from each observed MS2 scan.
+    #[arg(long, default_value_t = 100)]
+    top_peaks: usize,
+    /// Assignment feature/query m/z tolerance in ppm.
+    #[arg(long, default_value_t = 10.0)]
+    assignment_mz_tol_ppm: f64,
+    /// Assignment feature/query RT tolerance in seconds.
+    #[arg(long, default_value_t = 5.0)]
+    assignment_rt_tol_seconds: f64,
+    /// Include predicted/in-silico library spectra (excluded by default).
+    #[arg(long, default_value_t = false)]
+    include_predicted: bool,
+    /// Also emit precursor-matched candidates for features without observed MS2.
+    #[arg(long, default_value_t = false)]
+    include_no_ms2: bool,
+}
+
+fn run_library_match(args: LibraryMatchArgs) -> Result<()> {
+    let opts = imat_engine::library::LibraryMatchOptions {
+        polarity: args.polarity,
+        precursor_tol_ppm: args.precursor_tol_ppm,
+        fragment_tol_ppm: args.fragment_tol_ppm,
+        min_cosine: args.min_cosine,
+        min_matched_fraction: args.min_matched_fraction,
+        top_candidates: args.top_candidates,
+        top_compounds: args.top_compounds,
+        max_scans_per_feature: args.max_scans_per_feature,
+        top_peaks: args.top_peaks,
+        assignment_mz_tol_ppm: args.assignment_mz_tol_ppm,
+        assignment_rt_tol_seconds: args.assignment_rt_tol_seconds,
+        include_predicted: args.include_predicted,
+        include_no_ms2: args.include_no_ms2,
+    };
+    let summary = imat_engine::library::run(
+        &args.consensus,
+        &args.spectra,
+        args.compounds.as_deref(),
+        args.assignments_dir.as_deref(),
+        args.work_root.as_deref(),
+        &args.out_dir,
+        &opts,
+    )?;
+    println!("{}", serde_json::to_string_pretty(&summary)?);
+    Ok(())
 }
 
 fn run_isotope(args: IsotopeArgs) -> Result<()> {
@@ -493,5 +585,6 @@ fn main() -> Result<()> {
         Command::Ms2Mirror(args) => run_ms2_mirror(args),
         Command::Ms2Spectrum(args) => run_ms2_spectrum(args),
         Command::FeatureNetwork(args) => run_feature_network(args),
+        Command::LibraryMatch(args) => run_library_match(args),
     }
 }

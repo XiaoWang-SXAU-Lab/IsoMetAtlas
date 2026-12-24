@@ -70,6 +70,11 @@ case "$cmd" in
     printf 'succeeded\n' > "$out/STATUS"
     printf 'a\n' > "$out/assignments/neg/QC_01.assignments.csv"
     ;;
+  library-match)
+    printf 'feature_index,library_spectrum_id\n' > "$out/library-candidates.csv"
+    printf 'feature_index,compound_id\n' > "$out/library-compounds-candidates.csv"
+    printf '{"candidate_rows":0}\n' > "$out/library-match-summary.json"
+    ;;
   *) exit 2 ;;
 esac
 exit 0
@@ -325,6 +330,27 @@ func TestProjectSampleUploadRegisterAndRunAPI(t *testing.T) {
 	status, filtered := doJSONRequest(t, "GET", ts.URL+"/api/jobs?run_id="+runID, nil)
 	if status != 200 || len(filtered["jobs"].([]any)) != 6 {
 		t.Fatalf("jobs filter failed: %d %v", status, filtered)
+	}
+	status, libJob := doJSONRequest(t, "POST", ts.URL+"/api/runs/"+runID+"/library-match", map[string]any{
+		"spectra": "libraries/mona/library-spectra.tsv", "polarity": "neg", "top_candidates": 3,
+	})
+	if status != 201 || libJob["kind"] != "library_match" || libJob["run_id"] != runID {
+		t.Fatalf("run library-match failed: %d %v", status, libJob)
+	}
+	libJobID := libJob["id"].(string)
+	libDeadline := time.Now().Add(10 * time.Second)
+	for {
+		status, finished := doJSONRequest(t, "GET", ts.URL+"/api/jobs/"+libJobID, nil)
+		if status == 200 && finished["status"] == "succeeded" {
+			break
+		}
+		if status == 200 && finished["status"] == "failed" {
+			t.Fatalf("library job failed: %v", finished)
+		}
+		if time.Now().After(libDeadline) {
+			t.Fatalf("library job did not finish: %d %v", status, finished)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	status, results := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/results", nil)
 	if status != 200 {

@@ -71,6 +71,11 @@ case "$cmd" in
     printf 'succeeded\n' > "$out/STATUS"
     printf 'ms2_id,assignment_quality\n' > "$out/assignments/neg/QC_01.assignments.csv"
     ;;
+  library-match)
+    printf 'feature_index,library_spectrum_id\n' > "$out/library-candidates.csv"
+    printf 'feature_index,compound_id\n' > "$out/library-compounds-candidates.csv"
+    printf '{"candidate_rows":0}\n' > "$out/library-match-summary.json"
+    ;;
   *)
     echo "unsupported fake engine command: $cmd" >&2
     exit 2
@@ -370,7 +375,33 @@ func TestPipelineRunEndToEndAndRetry(t *testing.T) {
 		t.Fatalf("missing consensus job")
 	}
 
-	// Neither a succeeded run nor a succeeded job can be retried.
+	// Library matching for a completed run fills consensus/assignments/work_root
+	// from the run directory and runs as a job linked to the run.
+	libJob, err := manager.CreateRunLibraryMatch(final.ID, map[string]any{
+		"spectra":    "libraries/mona/library-spectra.tsv",
+		"min_cosine": float64(0.6),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if libJob.Kind != "library_match" || libJob.RunID != final.ID || libJob.ProjectID != project.ID {
+		t.Fatalf("unexpected library job metadata: %+v", libJob)
+	}
+	libFinished := waitJob(t, manager, libJob.ID, 10*time.Second)
+	if libFinished.Status != StatusSucceeded {
+		t.Fatalf("library job failed: %s %s", libFinished.Status, libFinished.Error)
+	}
+	if len(libFinished.Artifacts) != 3 {
+		t.Fatalf("unexpected library artifacts: %+v", libFinished.Artifacts)
+	}
+	if _, err := manager.CreateRunLibraryMatch(final.ID, map[string]any{"spectra": "lib.tsv"}); err == nil {
+		t.Fatal("expected conflict: library output directory already exists")
+	}
+	if _, err := manager.CreateRunLibraryMatch(run.ID, map[string]any{"spectra": "lib.tsv"}); err == nil {
+		t.Fatal("expected conflict: failed run cannot be library-matched")
+	}
+
+	// Neither a succeeded run nor a succeeded child job can be retried.
 	if _, err := manager.RetryRun(final.ID); err == nil {
 		t.Fatal("expected conflict retrying succeeded run")
 	}

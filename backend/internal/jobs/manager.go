@@ -140,6 +140,10 @@ func (m *Manager) Create(kind string, req map[string]any) (*Job, error) {
 		if _, err := buildOpenMSConsensus(req, m.cfg.DockerBin, m.cfg.OpenMSRoot); err != nil {
 			return nil, err
 		}
+	case "library_match":
+		if _, err := buildLibraryMatchJob(req, m.cfg.EngineBin); err != nil {
+			return nil, err
+		}
 	default:
 		return nil, fmt.Errorf("unsupported job kind %q", kind)
 	}
@@ -184,8 +188,8 @@ func (m *Manager) RetryJob(id string) (*Job, error) {
 	if !ok {
 		return nil, notFoundf("job %q not found", id)
 	}
-	if old.RunID != "" {
-		return nil, conflictf("job %q belongs to run %q; retry the run instead", old.ID, old.RunID)
+	if old.RunID != "" && old.Step != "" {
+		return nil, conflictf("job %q belongs to run %q step %q; retry the run instead", old.ID, old.RunID, old.Step)
 	}
 	if old.Status != StatusFailed && old.Status != StatusCancelled {
 		return nil, conflictf("job %q is %s; only failed or cancelled jobs can be retried", old.ID, old.Status)
@@ -194,6 +198,12 @@ func (m *Manager) RetryJob(id string) (*Job, error) {
 	if attempt < 2 {
 		attempt = 2
 	}
+	request := cloneRequest(old.Request)
+	if old.Kind == "library_match" {
+		if outDir, _ := request["out_dir"].(string); outDir != "" {
+			request["out_dir"] = outDir + "-retry-" + randomHex(3)
+		}
+	}
 	job := &Job{
 		ID:        newID(),
 		Kind:      old.Kind,
@@ -201,7 +211,9 @@ func (m *Manager) RetryJob(id string) (*Job, error) {
 		CreatedAt: now(),
 		Attempt:   attempt,
 		RetryOf:   old.ID,
-		Request:   cloneRequest(old.Request),
+		Request:   request,
+		ProjectID: old.ProjectID,
+		RunID:     old.RunID,
 	}
 	if err := m.store.Save(job); err != nil {
 		return nil, err
@@ -266,6 +278,8 @@ func (m *Manager) executeJob(ctx context.Context, job *Job) {
 		result = m.runRustJob(ctx, job, logFile, buildFeatureNetworkJob)
 	case "openms_consensus":
 		result = m.runConsensus(ctx, job, logFile)
+	case "library_match":
+		result = m.runRustJob(ctx, job, logFile, buildLibraryMatchJob)
 	default:
 		result = execResult{ExitCode: -1, Err: fmt.Errorf("unsupported job kind %s", job.Kind)}
 	}
