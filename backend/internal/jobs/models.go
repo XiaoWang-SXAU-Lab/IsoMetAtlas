@@ -88,6 +88,7 @@ type Run struct {
 // maps are forwarded to the individual job builders, which apply their own
 // defaults and validation.
 type PipelineConfig struct {
+	ExecutionMode   string         `json:"execution_mode,omitempty"`
 	Polarity        string         `json:"polarity,omitempty"`
 	ReferenceSample string         `json:"reference_sample,omitempty"`
 	Image           string         `json:"image,omitempty"`

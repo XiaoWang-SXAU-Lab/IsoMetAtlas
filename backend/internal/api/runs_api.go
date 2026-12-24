@@ -32,6 +32,15 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &cfg) {
 		return
 	}
+	if strings.EqualFold(strings.TrimSpace(cfg.ExecutionMode), "gated") {
+		view, err := s.manager.CreateWorkflowRun(projectID, cfg)
+		if err != nil {
+			writeMappedError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, view)
+		return
+	}
 	run, err := s.manager.CreateRun(projectID, cfg)
 	if err != nil {
 		writeMappedError(w, err)

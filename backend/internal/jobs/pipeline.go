@@ -55,24 +55,85 @@ func normalizePipelineConfig(cfg PipelineConfig) (PipelineConfig, error) {
 }
 
 func (m *Manager) CreateRun(projectID string, cfg PipelineConfig) (*Run, error) {
+	if strings.EqualFold(strings.TrimSpace(cfg.ExecutionMode), "gated") {
+		return nil, invalidf("gated runs must be created through the workflow endpoint (execution_mode=gated)")
+	}
+	cfg.ExecutionMode = ""
 	return m.createRun(projectID, cfg, "")
 }
 
 func (m *Manager) createRun(projectID string, rawCfg PipelineConfig, retryOf string) (*Run, error) {
+	run, polarities, err := m.prepareRun(projectID, rawCfg)
+	if err != nil {
+		return nil, err
+	}
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.RemoveAll(run.RunDir)
+		}
+	}()
+
+	steps := make([]RunStep, 0, 3+3*len(polarities))
+	steps = append(steps,
+		RunStep{Key: "featurefinder", Kind: "openms_featurefinder", Status: StepPending},
+		RunStep{Key: "consensus", Kind: "openms_consensus", Status: StepPending},
+		RunStep{Key: "associate", Kind: "associate_batch", Status: StepPending},
+	)
+	for _, pol := range polarities {
+		steps = append(steps,
+			RunStep{Key: "isotope:" + pol, Kind: "isotope_pairing", Status: StepPending},
+			RunStep{Key: "mirror:" + pol, Kind: "ms2_mirror", Status: StepPending},
+			RunStep{Key: "network:" + pol, Kind: "feature_network", Status: StepPending},
+		)
+	}
+	run.Status = StatusQueued
+	run.RetryOf = retryOf
+	run.Steps = steps
+
+	// Validate every step that can be validated before execution. The
+	// consensus step reads featureXML outputs that do not exist yet, so its
+	// structural validation runs when the pipeline reaches it.
+	for _, step := range steps {
+		if step.Kind == "openms_consensus" {
+			continue
+		}
+		kind, req, err := pipelineStepRequest(run, step.Key)
+		if err != nil {
+			return nil, invalidf("step %s: %v", step.Key, err)
+		}
+		if _, err := m.validateJobRequest(kind, req); err != nil {
+			return nil, invalidf("step %s: %v", step.Key, err)
+		}
+	}
+
+	if err := m.store.SaveRun(run); err != nil {
+		return nil, err
+	}
+	cleanup = false
+	snapshot := cloneRun(run)
+	m.startRun(ctxBackground(), run)
+	return snapshot, nil
+}
+
+// prepareRun validates the project/sample design, captures the dataset
+// manifest and allocates a fresh immutable run directory. It is shared by the
+// legacy auto-run pipeline and the gated workflow.
+func (m *Manager) prepareRun(projectID string, rawCfg PipelineConfig) (*Run, []string, error) {
 	project, ok := m.store.GetProject(projectID)
 	if !ok {
-		return nil, notFoundf("project %q not found", projectID)
+		return nil, nil, notFoundf("project %q not found", projectID)
 	}
 	cfg, err := normalizePipelineConfig(rawCfg)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if cfg.Image == "" && m.cfg.OpenMSRoot == "" {
 		cfg.Image = DefaultOpenMSImage
 	}
 	samples := m.store.ListSamples(projectID)
 	if len(samples) == 0 {
-		return nil, invalidf("project %q has no samples", projectID)
+		return nil, nil, invalidf("project %q has no samples", projectID)
 	}
 
 	selected := make([]*Sample, 0, len(samples))
@@ -85,7 +146,7 @@ func (m *Manager) createRun(projectID string, rawCfg PipelineConfig, retryOf str
 		byPolarity[sample.Polarity] = append(byPolarity[sample.Polarity], sample)
 	}
 	if len(selected) == 0 {
-		return nil, invalidf("no samples match polarity %q", cfg.Polarity)
+		return nil, nil, invalidf("no samples match polarity %q", cfg.Polarity)
 	}
 	polarities := make([]string, 0, len(byPolarity))
 	for pol := range byPolarity {
@@ -102,7 +163,7 @@ func (m *Manager) createRun(projectID string, rawCfg PipelineConfig, retryOf str
 			}
 		}
 		if nonBlank < 2 {
-			return nil, invalidf(
+			return nil, nil, invalidf(
 				"polarity %q needs at least two non-blank samples for consensus (got %d)", pol, nonBlank)
 		}
 	}
@@ -120,7 +181,7 @@ func (m *Manager) createRun(projectID string, rawCfg PipelineConfig, retryOf str
 			}
 		}
 		if referenceSample == nil {
-			return nil, invalidf("reference_sample %q is not an active sample in this run", reference)
+			return nil, nil, invalidf("reference_sample %q is not an active sample in this run", reference)
 		}
 	} else {
 		for _, sample := range selected {
@@ -139,21 +200,21 @@ func (m *Manager) createRun(projectID string, rawCfg PipelineConfig, retryOf str
 		}
 	}
 	if referenceSample == nil {
-		return nil, invalidf("no non-blank sample is available as reference sample")
+		return nil, nil, invalidf("no non-blank sample is available as reference sample")
 	}
 	if referenceSample.Role == "blank" {
-		return nil, invalidf("reference_sample must not be a blank")
+		return nil, nil, invalidf("reference_sample must not be a blank")
 	}
 	cfg.ReferenceSample = referenceSample.SampleID
 
 	runID := newRunID()
 	projectDir, err := filepath.Abs(m.ProjectDir(projectID))
 	if err != nil {
-		return nil, fmt.Errorf("resolve project directory: %w", err)
+		return nil, nil, fmt.Errorf("resolve project directory: %w", err)
 	}
 	runDir := filepath.Join(projectDir, "runs", runID)
 	if err := os.MkdirAll(runDir, 0o755); err != nil {
-		return nil, fmt.Errorf("create run directory: %w", err)
+		return nil, nil, fmt.Errorf("create run directory: %w", err)
 	}
 	cleanup := true
 	defer func() {
@@ -183,60 +244,20 @@ func (m *Manager) createRun(projectID string, rawCfg PipelineConfig, retryOf str
 		})
 	}
 	if err := writeJSON(manifestPath, manifest); err != nil {
-		return nil, fmt.Errorf("write run manifest: %w", err)
+		return nil, nil, fmt.Errorf("write run manifest: %w", err)
 	}
-
-	steps := make([]RunStep, 0, 3+3*len(polarities))
-	steps = append(steps,
-		RunStep{Key: "featurefinder", Kind: "openms_featurefinder", Status: StepPending},
-		RunStep{Key: "consensus", Kind: "openms_consensus", Status: StepPending},
-		RunStep{Key: "associate", Kind: "associate_batch", Status: StepPending},
-	)
-	for _, pol := range polarities {
-		steps = append(steps,
-			RunStep{Key: "isotope:" + pol, Kind: "isotope_pairing", Status: StepPending},
-			RunStep{Key: "mirror:" + pol, Kind: "ms2_mirror", Status: StepPending},
-			RunStep{Key: "network:" + pol, Kind: "feature_network", Status: StepPending},
-		)
-	}
-
 	run := &Run{
 		ID:              runID,
 		ProjectID:       projectID,
-		Status:          StatusQueued,
 		CreatedAt:       now(),
 		Config:          cfg,
 		ReferenceSample: cfg.ReferenceSample,
 		ManifestPath:    manifestPath,
 		WorkRoot:        projectDir,
 		RunDir:          runDir,
-		RetryOf:         retryOf,
-		Steps:           steps,
-	}
-
-	// Validate every step that can be validated before execution. The
-	// consensus step reads featureXML outputs that do not exist yet, so its
-	// structural validation runs when the pipeline reaches it.
-	for _, step := range steps {
-		if step.Kind == "openms_consensus" {
-			continue
-		}
-		kind, req, err := pipelineStepRequest(run, step.Key)
-		if err != nil {
-			return nil, invalidf("step %s: %v", step.Key, err)
-		}
-		if _, err := m.validateJobRequest(kind, req); err != nil {
-			return nil, invalidf("step %s: %v", step.Key, err)
-		}
-	}
-
-	if err := m.store.SaveRun(run); err != nil {
-		return nil, err
 	}
 	cleanup = false
-	snapshot := cloneRun(run)
-	m.startRun(ctxBackground(), run)
-	return snapshot, nil
+	return run, polarities, nil
 }
 
 // ctxBackground is a small seam so tests can see run creation uses a fresh
@@ -487,6 +508,9 @@ func (m *Manager) RetryRun(id string) (*Run, error) {
 	old, ok := m.store.GetRun(id)
 	if !ok {
 		return nil, notFoundf("run %q not found", id)
+	}
+	if _, gated := m.store.GetWorkflowRun(id); gated {
+		return nil, conflictf("run %q is a gated workflow; retry or revise its steps instead", id)
 	}
 	if old.Status != StatusFailed && old.Status != StatusCancelled {
 		return nil, conflictf("run %q is %s; only failed or cancelled runs can be retried", old.ID, old.Status)

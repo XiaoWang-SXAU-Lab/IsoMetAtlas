@@ -201,6 +201,14 @@ Acceptance criteria:
 - [x] MS1/MS2 assignment viewer with ambiguity flags (2026-12-24: quality
       filter + ambiguity/shared row highlighting; preserves no_feature /
       no_precursor rows);
+- [x] gated workflow backend (P0.1, 2026-12-24: `workflow_runs/steps/events`
+      store, design lock snapshot, 7 logical steps, per-step run/retry/
+      approve/request-revision/revise, hashes, stale supersession, QC
+      assessment, real native smoke + restart recovery; `docs/workflow-gated-20261224.md`);
+      keep legacy auto-run API unchanged;
+- [ ] Live Workbench UI (P0.2): unified `#/workbench` shell, Sidebar/Main/
+      Step Navigator, per-step audit controls, legacy demo demotion, reuse
+      existing live components; Feature Evidence Explorer (P1) afterwards;
 - [x] live feature-network and annotation step views with ECharts
       (2026-12-24: `GET /api/runs/{id}/annotation`,
       `GET /api/runs/{id}/annotation/candidate` with real mzML MS2 mirror

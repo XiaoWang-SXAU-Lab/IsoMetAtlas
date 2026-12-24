@@ -93,6 +93,15 @@ func runPolarities(run *Run) []string {
 	if len(set) == 0 && run.Config.Polarity != "" && run.Config.Polarity != "both" {
 		set[run.Config.Polarity] = true
 	}
+	if len(set) == 0 && run.ManifestPath != "" {
+		if manifest, err := readPipelineManifest(run.ManifestPath); err == nil {
+			for _, sample := range manifest.Samples {
+				if sample.Polarity != "" {
+					set[sample.Polarity] = true
+				}
+			}
+		}
+	}
 	out := make([]string, 0, len(set))
 	for pol := range set {
 		out = append(out, pol)

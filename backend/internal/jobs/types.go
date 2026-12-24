@@ -14,11 +14,15 @@ import (
 type Status string
 
 const (
-	StatusQueued    Status = "queued"
-	StatusRunning   Status = "running"
-	StatusSucceeded Status = "succeeded"
-	StatusFailed    Status = "failed"
-	StatusCancelled Status = "cancelled"
+	StatusQueued           Status = "queued"
+	StatusRunning          Status = "running"
+	StatusSucceeded        Status = "succeeded"
+	StatusFailed           Status = "failed"
+	StatusCancelled        Status = "cancelled"
+	StatusAwaitingReview   Status = "awaiting_review"
+	StatusReady            Status = "ready"
+	StatusRevisionRequired Status = "revision_required"
+	StatusStale            Status = "stale"
 )
 
 type Job struct {

@@ -34,7 +34,7 @@ func newAPITestServer(t *testing.T) (*httptest.Server, string) {
 	}
 	dir := t.TempDir()
 	openmsRoot := filepath.Join(dir, "openms")
-	toolScript := "#!/bin/sh\nout=\"\"\nprev=\"\"\nfor a in \"$@\"; do\n  if [ \"$prev\" = \"-out\" ]; then out=\"$a\"; fi\n  prev=\"$a\"\ndone\n[ -n \"$out\" ] || exit 2\nmkdir -p \"$(dirname \"$out\")\"\nprintf 'dummy\\n' > \"$out\"\nexit 0\n"
+	toolScript := "#!/bin/sh\nout=\"\"\nprev=\"\"\nfor a in \"$@\"; do\n  if [ \"$prev\" = \"-out\" ]; then out=\"$a\"; fi\n  prev=\"$a\"\ndone\n[ -n \"$out\" ] || exit 2\nmkdir -p \"$(dirname \"$out\")\"\ncase \"$0\" in\n  *TextExporter)\n    printf '#CONSENSUS\\trt_cf\\tmz_cf\\tintensity_cf\\tcharge_cf\\twidth_cf\\tquality_cf\\trt_0\\tmz_0\\tintensity_0\\tcharge_0\\twidth_0\\nCONSENSUS\\t10.0\\t100.0\\t1000.0\\t1\\t0.0\\t0.001\\t10.0\\t100.0\\t1000.0\\t1\\t0.0\\n' > \"$out\"\n    ;;\n  *)\n    printf 'dummy\\n' > \"$out\"\n    ;;\nesac\nexit 0\n"
 	for _, tool := range []string{"FeatureFinderMetabo", "FeatureLinkerUnlabeledKD", "TextExporter"} {
 		writeTestExecutable(t, filepath.Join(openmsRoot, "bin", tool), toolScript)
 	}

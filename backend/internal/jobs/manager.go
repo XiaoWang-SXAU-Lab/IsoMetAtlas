@@ -25,14 +25,15 @@ type Config struct {
 }
 
 type Manager struct {
-	cfg       Config
-	store     *Store
-	runner    *Runner
-	mu        sync.Mutex
-	sampleMu  sync.Mutex
-	releaseMu sync.Mutex
-	cancels   map[string]context.CancelFunc
-	sem       chan struct{}
+	cfg        Config
+	store      *Store
+	runner     *Runner
+	mu         sync.Mutex
+	sampleMu   sync.Mutex
+	releaseMu  sync.Mutex
+	workflowMu sync.Mutex
+	cancels    map[string]context.CancelFunc
+	sem        chan struct{}
 }
 
 func NewManager(cfg Config) (*Manager, error) {
@@ -107,6 +108,28 @@ func (m *Manager) recoverInterrupted() error {
 		}
 		if err := m.store.SaveRun(run); err != nil {
 			return err
+		}
+	}
+	for _, step := range m.store.ListWorkflowSteps("") {
+		if step.State != WorkflowRunning {
+			continue
+		}
+		step.State = WorkflowFailed
+		step.Error = "interrupted by API restart; retry this step"
+		step.UpdatedAt = ts
+		if err := m.store.SaveWorkflowStep(step); err != nil {
+			return err
+		}
+		_ = m.store.AddWorkflowEvent(step.RunID, step.StepKey, "step_failed", "system", "interrupted by API restart", map[string]any{
+			"attempt": step.Attempt,
+			"error":   step.Error,
+		})
+		if run, ok := m.store.GetRun(step.RunID); ok && run.Status != StatusFailed {
+			run.Status = StatusFailed
+			run.Error = fmt.Sprintf("step %s interrupted by API restart; retry the step", step.StepKey)
+			if err := m.store.SaveRun(run); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

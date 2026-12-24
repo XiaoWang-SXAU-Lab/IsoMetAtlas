@@ -6,6 +6,20 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
 
 ### Added
 
+- **Gated workflow backend (P0.1)** (2026-12-24): new
+  `workflow_runs/workflow_steps/workflow_events` persistence and
+  `createGatedRun` via `POST /api/projects/{id}/runs` with
+  `execution_mode:"gated"`; seven logical steps (`design`,
+  `features_consensus`, `qc_assessment`, `ms2_association`,
+  `isotope_mirror`, `feature_network`, `annotation_release`) with backend
+  gating (`GET /api/runs/{id}/workflow`, `.../steps/{step}/run|retry|approve|
+  request-revision`, `POST .../revise`, `GET .../audit`), design lock snapshot,
+  params/input/output hashes, attempt tracking, child revisions with stale
+  supersession, restart recovery, and a real Go QC assessment (`qc/qc-summary.json`;
+  explicit `not_computable` for <2 QC). Legacy auto-run API/tests unchanged.
+  Verified by manager/API/recovery/QC tests (incl. `-race`) and a real native
+  seven-step smoke (11.8 s; 62,287 consensus features; library matcher 833/9,718
+  candidates). Details: `docs/workflow-gated-20261224.md`.
 - **Live annotation and network step views (M4)** (2026-12-24): backend
   `GET /api/runs/{id}/annotation`, `GET /api/runs/{id}/annotation/candidate`
   and `GET /api/runs/{id}/network`; new `LiveAnnotationView.vue` (summary

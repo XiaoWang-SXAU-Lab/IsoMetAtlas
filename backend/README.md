@@ -319,6 +319,46 @@ is handled inside the store. On API startup, any job or run left
 `queued`/`running` by a crash or restart is marked failed with an
 "interrupted by API restart" error, and both can be retried explicitly.
 
+## Gated workflow (P0.1 backend)
+
+Gated runs execute the live analysis as seven human-approved steps and reuse
+the existing job builders and immutable RunDir artifacts.
+
+- Create: `POST /api/projects/{id}/runs` with `"execution_mode":"gated"` returns
+  a `WorkflowView` (201) with `status:"awaiting_review"`, 7 steps and only the
+  design step in `review_required`; no compute jobs start automatically.
+  Auto-run requests without `execution_mode` are unchanged.
+- Read: `GET /api/runs/{id}/workflow` returns run/revision metadata, steps with
+  `locked`, `locked_reason`, `allowed_actions`, params/input/output hashes and
+  artifacts; `GET /api/runs/{id}/audit` returns append-only workflow events.
+- Actions (JSON bodies optional where noted):
+  - `POST /api/runs/{id}/steps/{step}/run` (`{params?, actor?}`) → 202;
+  - `POST /api/runs/{id}/steps/{step}/retry` (`{actor?}`) → 202 (failed only);
+  - `POST /api/runs/{id}/steps/{step}/approve` (`{reviewer?, note?}`) → 200;
+  - `POST /api/runs/{id}/steps/{step}/request-revision` (`{reviewer?, note}`
+    note required) → 200;
+  - `POST /api/runs/{id}/revise` (`{step_key, params?, reviewer?, note?}`) →
+    201 child revision run; old downstream steps become `stale`.
+- Steps: `design`, `features_consensus`, `qc_assessment`, `ms2_association`,
+  `isotope_mirror`, `feature_network`, `annotation_release`. Backend enforces
+  previous-step approval and allowed states; `annotation_release` requires
+  `params.spectra` (optional `compounds`, `rt_model`, `polarity`, library
+  options) and runs `library_match` per targeted active polarity.
+- Persistence: `workflow_runs`, `workflow_steps`, `workflow_events` (SQLite /
+  PostgreSQL migrations), plus `Store.DeleteLibraryReviews` for annotation
+  reruns. Step state values: `not_started`, `running`, `review_required`,
+  `approved`, `revision_required`, `failed`, `stale`. API restart marks
+  running steps failed with retry hint/event.
+- QC (`qc_assessment`) computes real metrics from consensus TSV: per-sample
+  detected/missingness/median intensity, QC replicate CV/correlation only
+  when ≥2 QC samples exist (otherwise explicit `not_computable`), descriptive
+  blank signal/ratio; writes `qc/qc-summary.json`; does not filter features.
+- Step output hashes recursively hash artifact files (path/size/SHA-256);
+  input hash combines prior approved output hashes; revisions create a new
+  run directory and rerun steps (design approval inherited only when the
+  design lock bytes are identical).
+- Full details/verification: `docs/workflow-gated-20261224.md`.
+
 ## Live annotation and network step views
 
 - `GET /api/runs/{id}/annotation?polarity=` aggregates the latest succeeded
@@ -414,7 +454,8 @@ that has already exited is ignored.
   table browser via the table API, spectral/compound library matching, a
   curation review queue with auditable TSV library export, TDC q-value
   calibration, RT-model annotation, versioned multi-run library releases,
-  and live annotation/network step views (MS2 mirrors + component graph).
+  and live annotation/network step views (MS2 mirrors + component graph),
+  plus the P0.1 gated workflow backend (P0.2 Workbench UI pending).
 - Still later: authentication/multi-tenancy, live QC/pairing step views,
   independently benchmarked FDR/RT models, bulk review UX, and desktop
   installers.

@@ -217,6 +217,50 @@ func (s *Store) migrate() error {
 			rt_model_entries INTEGER NOT NULL DEFAULT 0,
 			source_run_ids_json TEXT NOT NULL DEFAULT '[]'
 		);`,
+		`CREATE TABLE IF NOT EXISTS workflow_runs (
+			run_id TEXT PRIMARY KEY,
+			execution_mode TEXT NOT NULL DEFAULT 'gated',
+			revision INTEGER NOT NULL DEFAULT 1,
+			parent_run_id TEXT NOT NULL DEFAULT '',
+			superseded_by TEXT NOT NULL DEFAULT '',
+			changed_step TEXT NOT NULL DEFAULT '',
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL
+		);`,
+		`CREATE TABLE IF NOT EXISTS workflow_steps (
+			run_id TEXT NOT NULL,
+			step_key TEXT NOT NULL,
+			position INTEGER NOT NULL,
+			title TEXT NOT NULL,
+			state TEXT NOT NULL,
+			attempt INTEGER NOT NULL DEFAULT 0,
+			revision INTEGER NOT NULL DEFAULT 1,
+			params_json TEXT NOT NULL DEFAULT '{}',
+			params_hash TEXT NOT NULL DEFAULT '',
+			input_hash TEXT NOT NULL DEFAULT '',
+			output_hash TEXT NOT NULL DEFAULT '',
+			job_ids_json TEXT NOT NULL DEFAULT '[]',
+			artifacts_json TEXT NOT NULL DEFAULT '[]',
+			reviewer TEXT NOT NULL DEFAULT '',
+			review_note TEXT NOT NULL DEFAULT '',
+			reviewed_at TEXT NOT NULL DEFAULT '',
+			stale_reason TEXT NOT NULL DEFAULT '',
+			error TEXT NOT NULL DEFAULT '',
+			updated_at TEXT NOT NULL,
+			PRIMARY KEY (run_id, step_key)
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_workflow_steps_run ON workflow_steps(run_id, position);`,
+		`CREATE TABLE IF NOT EXISTS workflow_events (
+			id TEXT PRIMARY KEY,
+			run_id TEXT NOT NULL,
+			step_key TEXT NOT NULL DEFAULT '',
+			event TEXT NOT NULL,
+			actor TEXT NOT NULL DEFAULT '',
+			note TEXT NOT NULL DEFAULT '',
+			payload_json TEXT NOT NULL DEFAULT '{}',
+			created_at TEXT NOT NULL
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_workflow_events_run ON workflow_events(run_id, created_at);`,
 	}
 	for _, stmt := range stmts {
 		if _, err := s.exec(stmt); err != nil {
@@ -690,4 +734,22 @@ func (s *Store) ListLibraryReviews(runID, polarity string) []*LibraryReview {
 		out = append(out, review)
 	}
 	return out
+}
+
+// DeleteLibraryReviews removes stored decisions for a run/polarity. It is used
+// when a gated annotation step is re-run and candidate identity may change.
+func (s *Store) DeleteLibraryReviews(runID, polarity string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	query := `DELETE FROM library_reviews WHERE run_id = ?`
+	args := []any{runID}
+	if polarity != "" {
+		query += ` AND polarity = ?`
+		args = append(args, polarity)
+	}
+	_, err := s.exec(query, args...)
+	if err != nil {
+		return fmt.Errorf("delete library reviews: %w", err)
+	}
+	return nil
 }

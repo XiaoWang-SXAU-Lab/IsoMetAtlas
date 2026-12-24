@@ -1,5 +1,87 @@
 # 开发交接 · 2026-12-02
 
+## 2026-12-24 P0.1 Gated workflow 后端（分步执行 + 审核门 + QC + 版本追溯）
+
+- 范围：按修订路线先完成 P0.1 后端；P0.2 Live Workbench UI 尚未开始，现有
+  `#/backend` 和 legacy demo 未改动。
+- 7 个逻辑步骤（`workflow.go`）：
+  1. `design` — 设计校验 + 确定性 `workflow/design-lock.json` 快照，只做审核；
+  2. `features_consensus` — 顺序 `openms_featurefinder` → `openms_consensus`；
+  3. `qc_assessment` — Go 实时 QC（`qc/qc-summary.json`，只评估不删 feature）；
+  4. `ms2_association` — `associate_batch`；
+  5. `isotope_mirror` — 每极性 `isotope_pairing` → `ms2_mirror`；
+  6. `feature_network` — 每极性 `feature_network`；
+  7. `annotation_release` — 每目标极性 `library_match`（复用现有候选/评审/发布 API）。
+- 状态机：`not_started/running/review_required/approved/revision_required/failed/stale`；
+  API 派生 `locked/locked_reason/allowed_actions`。Run 新增状态
+  `awaiting_review/ready/revision_required/stale`，全部批准后 `succeeded`。
+  后端强制前一步必须 approved；未批准步骤不能运行；`approve` 仅
+  `review_required`；`request-revision` 仅 `review_required` 且需要 note；
+  `retry` 仅 `failed`；旧 superseded run 拒绝再运行/再修改。
+- 持久化：`store.go` migration 新增 `workflow_runs`、`workflow_steps`、
+  `workflow_events`（SQLite/PostgreSQL 兼容）；`workflow_store.go` 增删查改；
+  `store.DeleteLibraryReviews` 供 Step 7 重跑清旧评审。
+- 参数/产物追溯：
+  - `WorkflowStep` 存 effective `params`（含 map）、`params_hash`、
+    `input_hash`（之前 approved steps 的 output_hash 合并 sha256）、
+    `output_hash`（对 artifact 文件路径/大小/内容递归 SHA-256）、
+    `job_ids/artifacts/attempt/revision`；
+  - 重试/revision_required 重跑前只清理本步骤自己的输出目录（`withinRoot`
+    校验，批准步骤永不清）；
+  - `ReviseWorkflowStep` 新建子 revision run（新 RunDir、新 manifest；旧 run
+    目标及下游 steps 置 `stale` + stale_reason，旧上游保持 approved；子 run
+    的设计仅在 design-lock 字节一致且旧 design 已 approved 时继承批准，
+    否则重新 `review_required`）；第一版不复制旧产物，子 run 从头逐步跑；
+  - `workflow_events` 记录 run_created/step_review_required/step_started/
+    step_succeeded/step_failed/step_approved/revision_requested/step_stale/
+    revision_created/design_inherited/workflow_completed，含 actor/note/hashes；
+  - API 启动 `recoverInterrupted` 将遗留 running 的 workflow step 置 failed
+    并写事件。
+- API（`workflow_api.go`, `server.go`）：
+  - `POST /api/projects/{id}/runs` 当 `execution_mode:"gated"` 返回 201
+    WorkflowView（不再启动 auto run）；普通请求行为不变；
+  - `GET /api/runs/{id}/workflow`、`GET /api/runs/{id}/audit`；
+  - `POST /api/runs/{id}/steps/{step}/run|retry|approve|request-revision`；
+  - `POST /api/runs/{id}/revise`（body `step_key` + params/reviewer/note）。
+- 参数形状（步骤 builder 从 step params 读取，不再吃全局 cfg 子 map）：
+  - features：`workers/threads/image/feature_finder`（feature_finder 放
+    buildFeatureFinder 期望的 req["params"] 中，修正了参数传递）；
+  - association：`workers/association`；isotope_mirror：`isotope/mirror`；
+    network：`network`；annotation：`spectra` 必填 + `compounds/rt_model/
+    polarity` + library 选项。验证使用临时 id/RunDir 克隆，不因旧输出存在误报。
+- QC（`qc_assessment.go`）：解析 `#CONSENSUS` header 的 `intensity_<idx>` 列 +
+  `MAP` 行匹配 manifest 样本；每样本 detected/missing_fraction/median
+  intensity；QC replicate 需 ≥2 QC（raw CV median、CV≤30% 比例、log1p Pearson
+  中位相关），不足明确 `not_computable` + 原因；blank 描述性
+  blank_signal_fraction 与 blank/non-blank median ratio；不做 feature 过滤。
+- 测试：
+  - `workflow_test.go`：`TestWorkflowHappyPathAndGates`（7 步全流程/门禁/
+    hashes/audit/auto run 拒绝）、`TestWorkflowRevisionRequestFailureRetryAndStale`
+    （revision request → attempt2 → runtime failure → retry → child revision v2
+    + stale + design 继承）、`TestWorkflowRecoveryMarksRunningStepFailed`、
+    `TestQCComputationMetrics`；
+  - `api/workflow_api_test.go`：`TestWorkflowGatedRunAPI` 覆盖 HTTP create/
+    workflow/audit/approve/run/request-revision/rerun/revise/stale/409/404；
+  - `go test ./...`、`go vet ./...`、`go test -race ./internal/jobs ./internal/api`
+    全部通过。
+- 真实 native 快速验证：在 demo 项目 `proj-20261224-073707-fc1`（现有真实
+  mzML + 真 OpenMS 3.6.0 + Rust + 缓存 MoNA/KEGG-gmx）创建 gated run
+  `run-20261224-092539-560`，逐步 run/approve 7 步：features_consensus 8.1s、
+  QC 0.5s、association 0.5s、isotope_mirror 1.0s、network 0.5s、annotation
+  1.0s（总 11.8s）；62,287 consensus features；真实 QC 样本检测/缺失 +
+  blank 指标（1 QC → replicate `not_computable`）；library match 833/9,718
+  候选；annotation/network API 可读 gated run；最终 succeeded、22 audit events。
+  测试后已删除该 smoke run 目录、jobs/logs、workflow 行，保持 demo 项目干净。
+- 符号位置：`backend/internal/jobs/workflow.go`（状态/动作/视图）、
+  `workflow_jobs.go`（参数/builders/执行/哈希）、`workflow_store.go`、
+  `qc_assessment.go`、`backend/internal/api/workflow_api.go`、测试文件；
+  文档 `docs/workflow-gated-20261224.md`，更新 roadmap/backend README/NEWS。
+- 注意：Synology 又出现 `.git/index` Stale NFS handle；用同步生成的
+  `.git/index 2`（与 7b9c846 一致）替换后恢复，已可正常 git status/build。
+- 下一步：P0.2 Live Workbench UI（`#/workbench` Sidebar/Main/Step Navigator、
+  workflow API 对接、现有 live 组件复用、legacy demo 降级）；之后 P1 Feature
+  Evidence Explorer / QC 完善 / SSE 可选。
+
 ## 2026-12-24 M4 live annotation / network 完整步骤视图
 
 - 后端新增：

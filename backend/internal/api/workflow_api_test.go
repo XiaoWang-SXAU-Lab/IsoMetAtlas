@@ -1,0 +1,204 @@
+package api
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func jsonMarshal(v any) (string, error) {
+	data, err := json.Marshal(v)
+	return string(data), err
+}
+
+func workflowStepFromResponse(t *testing.T, body map[string]any, key string) map[string]any {
+	t.Helper()
+	for _, raw := range body["steps"].([]any) {
+		step := raw.(map[string]any)
+		if step["step_key"] == key {
+			return step
+		}
+	}
+	t.Fatalf("step %q not found in workflow response: %v", key, body)
+	return nil
+}
+
+func waitAPIWorkflowState(t *testing.T, tsURL, runID, stepKey, state string) map[string]any {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		status, view := doJSONRequest(t, "GET", tsURL+"/api/runs/"+runID+"/workflow", nil)
+		if status != 200 {
+			t.Fatalf("get workflow failed: %d %v", status, view)
+		}
+		step := workflowStepFromResponse(t, view, stepKey)
+		if step["state"] == state {
+			return view
+		}
+		if step["state"] == "failed" && state != "failed" {
+			t.Fatalf("step %s failed while waiting for %s: %v", stepKey, state, step["error"])
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("step %s did not reach %s: %v", stepKey, state, step)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func runAndApproveWorkflowStep(t *testing.T, tsURL, runID, stepKey string, params map[string]any) map[string]any {
+	t.Helper()
+	payload := map[string]any{"actor": "qa"}
+	if params != nil {
+		payload["params"] = params
+	}
+	status, view := doJSONRequest(t, "POST", tsURL+"/api/runs/"+runID+"/steps/"+stepKey+"/run", payload)
+	if status != 202 {
+		t.Fatalf("run step %s failed: %d %v", stepKey, status, view)
+	}
+	waitAPIWorkflowState(t, tsURL, runID, stepKey, "review_required")
+	status, view = doJSONRequest(t, "POST", tsURL+"/api/runs/"+runID+"/steps/"+stepKey+"/approve", map[string]any{
+		"reviewer": "qa", "note": "approved " + stepKey,
+	})
+	if status != 200 {
+		t.Fatalf("approve step %s failed: %d %v", stepKey, status, view)
+	}
+	return view
+}
+
+func TestWorkflowGatedRunAPI(t *testing.T) {
+	ts, dir := newAPITestServer(t)
+	status, project := doJSONRequest(t, "POST", ts.URL+"/api/projects", map[string]any{"name": "Workflow API project"})
+	if status != 201 {
+		t.Fatalf("create project failed: %d %v", status, project)
+	}
+	projectID := project["id"].(string)
+	for _, sample := range []struct{ id, role string }{{"QC_01", "qc"}, {"C12_01", "mock"}, {"C13_01", "label"}} {
+		path := filepath.Join(dir, sample.id+".mzML")
+		if err := os.WriteFile(path, []byte("dummy mzml"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		status, registered := doJSONRequest(t, "POST", ts.URL+"/api/projects/"+projectID+"/samples", map[string]any{
+			"sample_id": sample.id, "role": sample.role, "polarity": "neg",
+			"normalized_id": sample.id, "mzml_path": path,
+		})
+		if status != 201 {
+			t.Fatalf("register sample failed: %d %v", status, registered)
+		}
+	}
+	status, created := doJSONRequest(t, "POST", ts.URL+"/api/projects/"+projectID+"/runs", map[string]any{
+		"execution_mode": "gated", "polarity": "neg", "reference_sample": "QC_01",
+		"workers": 2, "threads": 1,
+	})
+	if status != 201 {
+		t.Fatalf("create gated run failed: %d %v", status, created)
+	}
+	runID := created["run_id"].(string)
+	if created["status"] != "awaiting_review" || created["revision"].(float64) != 1 || len(created["steps"].([]any)) != 7 {
+		t.Fatalf("unexpected gated creation response: %v", created)
+	}
+	design := workflowStepFromResponse(t, created, "design")
+	if design["state"] != "review_required" || design["locked"] != false || len(design["allowed_actions"].([]any)) != 2 {
+		t.Fatalf("unexpected design step: %v", design)
+	}
+	if step := workflowStepFromResponse(t, created, "features_consensus"); step["locked"] != true {
+		t.Fatalf("features step must be locked initially: %v", step)
+	}
+	if status, _ := doJSONRequest(t, "POST", ts.URL+"/api/runs/"+runID+"/steps/features_consensus/run", map[string]any{}); status != 409 {
+		t.Fatalf("expected 409 running a locked step, got %d", status)
+	}
+	if status, review := doJSONRequest(t, "POST", ts.URL+"/api/runs/"+runID+"/steps/design/approve", map[string]any{
+		"reviewer": "dr-wang", "note": "experiment design reviewed",
+	}); status != 200 || review["status"] != "ready" || workflowStepFromResponse(t, review, "design")["state"] != "approved" {
+		t.Fatalf("approve design failed: %d %v", status, review)
+	}
+	if status, _ := doJSONRequest(t, "POST", ts.URL+"/api/runs/"+runID+"/steps/design/approve", map[string]any{"reviewer": "dr-wang"}); status != 409 {
+		t.Fatalf("expected 409 approving design twice, got %d", status)
+	}
+	if status, _ := doJSONRequest(t, "POST", ts.URL+"/api/runs/"+runID+"/steps/qc_assessment/run", map[string]any{}); status != 409 {
+		t.Fatalf("expected 409 running QC before features approved, got %d", status)
+	}
+
+	// Step 2: run + review + approve.
+	status, running := doJSONRequest(t, "POST", ts.URL+"/api/runs/"+runID+"/steps/features_consensus/run", map[string]any{
+		"actor": "qa", "params": map[string]any{"feature_finder": map[string]any{"noise_threshold_int": 750}},
+	})
+	if status != 202 || workflowStepFromResponse(t, running, "features_consensus")["state"] != "running" {
+		t.Fatalf("run features step failed: %d %v", status, running)
+	}
+	reviewed := waitAPIWorkflowState(t, ts.URL, runID, "features_consensus", "review_required")
+	features := workflowStepFromResponse(t, reviewed, "features_consensus")
+	if features["output_hash"] == "" || features["input_hash"] == "" || len(features["job_ids"].([]any)) != 2 {
+		t.Fatalf("features step missing hash/job records: %v", features)
+	}
+	// Request revision and re-run attempt 2 through the API.
+	if status, rev := doJSONRequest(t, "POST", ts.URL+"/api/runs/"+runID+"/steps/features_consensus/request-revision", map[string]any{
+		"reviewer": "qa", "note": "noise too low",
+	}); status != 200 || workflowStepFromResponse(t, rev, "features_consensus")["state"] != "revision_required" {
+		t.Fatalf("request revision failed: %d %v", status, rev)
+	}
+	status, rerun := doJSONRequest(t, "POST", ts.URL+"/api/runs/"+runID+"/steps/features_consensus/run", map[string]any{
+		"actor": "qa", "params": map[string]any{"feature_finder": map[string]any{"noise_threshold_int": 900}},
+	})
+	if status != 202 {
+		t.Fatalf("re-run features failed: %d %v", status, rerun)
+	}
+	reviewed = waitAPIWorkflowState(t, ts.URL, runID, "features_consensus", "review_required")
+	if workflowStepFromResponse(t, reviewed, "features_consensus")["attempt"].(float64) != 2 {
+		t.Fatalf("expected attempt 2: %v", reviewed)
+	}
+	status, reviewed = doJSONRequest(t, "POST", ts.URL+"/api/runs/"+runID+"/steps/features_consensus/approve", map[string]any{
+		"reviewer": "qa", "note": "features approved",
+	})
+	if status != 200 {
+		t.Fatalf("approve features failed: %d %v", status, reviewed)
+	}
+
+	// Step 3-7 sequential gate path.
+	runAndApproveWorkflowStep(t, ts.URL, runID, "qc_assessment", nil)
+	runAndApproveWorkflowStep(t, ts.URL, runID, "ms2_association", nil)
+	runAndApproveWorkflowStep(t, ts.URL, runID, "isotope_mirror", nil)
+	runAndApproveWorkflowStep(t, ts.URL, runID, "feature_network", nil)
+	if status, _ := doJSONRequest(t, "POST", ts.URL+"/api/runs/"+runID+"/steps/annotation_release/run", map[string]any{}); status != 400 {
+		t.Fatalf("expected 400 annotation_release without spectra, got %d", status)
+	}
+	final := runAndApproveWorkflowStep(t, ts.URL, runID, "annotation_release", map[string]any{
+		"spectra": "libraries/mona/library-spectra.tsv", "polarity": "neg",
+	})
+	if final["status"] != "succeeded" || final["current_step"] != "" {
+		t.Fatalf("workflow should complete after final approval: %v", final)
+	}
+	status, audit := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/audit", nil)
+	if status != 200 {
+		t.Fatalf("audit endpoint failed: %d %v", status, audit)
+	}
+	events, _ := jsonMarshal(audit["events"])
+	for _, want := range []string{"run_created", "revision_requested", "step_approved", "workflow_completed", "output_hash"} {
+		if !strings.Contains(events, want) {
+			t.Errorf("audit events missing %q: %s", want, events)
+		}
+	}
+	// Revise step 2 -> child revision with inherited design, old run stale.
+	status, child := doJSONRequest(t, "POST", ts.URL+"/api/runs/"+runID+"/revise", map[string]any{
+		"step_key": "features_consensus", "reviewer": "qa", "note": "revise threshold",
+		"params": map[string]any{"feature_finder": map[string]any{"noise_threshold_int": 1100}},
+	})
+	if status != 201 || child["parent_run_id"] != runID || child["revision"].(float64) != 2 || child["run_id"] == runID {
+		t.Fatalf("revise workflow failed: %d %v", status, child)
+	}
+	if design := workflowStepFromResponse(t, child, "design"); design["state"] != "approved" {
+		t.Fatalf("child design approval not inherited: %v", design)
+	}
+	status, oldView := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/workflow", nil)
+	if status != 200 || oldView["status"] != "stale" || workflowStepFromResponse(t, oldView, "feature_network")["state"] != "stale" {
+		t.Fatalf("old workflow should be stale: %d %v", status, oldView)
+	}
+	if status, _ := doJSONRequest(t, "GET", ts.URL+"/api/runs/run-missing/workflow", nil); status != 404 {
+		t.Fatalf("expected 404 unknown workflow, got %d", status)
+	}
+	if status, _ := doJSONRequest(t, "POST", ts.URL+"/api/runs/"+runID+"/retry", nil); status != 409 {
+		t.Fatalf("expected 409 for legacy retry on gated run, got %d", status)
+	}
+}
