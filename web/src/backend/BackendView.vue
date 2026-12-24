@@ -21,6 +21,7 @@ import {
 import { api } from '../api'
 import LiveRunResults from './LiveRunResults.vue'
 import LiveEvidenceBrowser from './LiveEvidenceBrowser.vue'
+import LiveLibraryReview from './LiveLibraryReview.vue'
 
 const healthOk = ref(false)
 const healthChecking = ref(false)
@@ -353,6 +354,19 @@ async function startRun() {
     showError(err, 'Could not start run')
   } finally {
     busy.runCreate = false
+  }
+}
+
+async function refreshRunSilently() {
+  if (!run.value?.id) return
+  await loadRun(run.value.id, true)
+  if (selectedProjectId.value) {
+    try {
+      const data = await api.listRuns(selectedProjectId.value)
+      runs.value = data.runs || []
+    } catch {
+      // keep the last run list on transient refresh errors
+    }
   }
 }
 
@@ -949,6 +963,7 @@ onBeforeUnmount(() => {
 
                   <LiveRunResults :run="run" />
                   <LiveEvidenceBrowser :run="run" :jobs="runJobs" />
+                  <LiveLibraryReview :run="run" @updated="refreshRunSilently" />
 
                   <div v-if="activeJobId" class="job-inspector">
                     <header class="job-inspector-head">

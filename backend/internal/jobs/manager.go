@@ -19,6 +19,7 @@ type Config struct {
 	EngineBin         string
 	DockerBin         string
 	OpenMSRoot        string
+	LibraryDir        string
 	MaxConcurrentJobs int
 	MaxUploadBytes    int64
 }

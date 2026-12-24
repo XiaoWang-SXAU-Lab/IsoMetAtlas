@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -36,6 +37,15 @@ func newAPITestServer(t *testing.T) (*httptest.Server, string) {
 	toolScript := "#!/bin/sh\nout=\"\"\nprev=\"\"\nfor a in \"$@\"; do\n  if [ \"$prev\" = \"-out\" ]; then out=\"$a\"; fi\n  prev=\"$a\"\ndone\n[ -n \"$out\" ] || exit 2\nmkdir -p \"$(dirname \"$out\")\"\nprintf 'dummy\\n' > \"$out\"\nexit 0\n"
 	for _, tool := range []string{"FeatureFinderMetabo", "FeatureLinkerUnlabeledKD", "TextExporter"} {
 		writeTestExecutable(t, filepath.Join(openmsRoot, "bin", tool), toolScript)
+	}
+	libraryDir := filepath.Join(dir, "libraries")
+	for _, lib := range []struct{ name, file string }{{"mona", "library-spectra.tsv"}, {"kegg", "library-compounds.tsv"}} {
+		if err := os.MkdirAll(filepath.Join(libraryDir, lib.name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(libraryDir, lib.name, lib.file), []byte("id\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	engineBin := filepath.Join(dir, "imat-engine")
 	engineScript := `#!/bin/sh
@@ -71,9 +81,9 @@ case "$cmd" in
     printf 'a\n' > "$out/assignments/neg/QC_01.assignments.csv"
     ;;
   library-match)
-    printf 'feature_index,library_spectrum_id\n' > "$out/library-candidates.csv"
-    printf 'feature_index,compound_id\n' > "$out/library-compounds-candidates.csv"
-    printf '{"candidate_rows":0}\n' > "$out/library-match-summary.json"
+    printf 'feature_index,query_mz,library_spectrum_id,compound_name,library_adduct,cosine,status,flags\n45,112.98,spec:1,Acetylenedicarboxylic acid,[M-H]-,0.24,ms2_rejected,flag1\n82,163.06,spec:2,Deoxyglucose,[M-H]-,0.58,ms2_supported,flag2\n' > "$out/library-candidates.csv"
+    printf 'feature_index,query_mz,compound_id,compound_name,adduct,status,flags\n1,265.08,c:1,5-Hydroxy-L-tryptophan,[M+FA-H]-,ms1_exact_mass,s1\n' > "$out/library-compounds-candidates.csv"
+    printf '{"candidate_rows":2}\n' > "$out/library-match-summary.json"
     ;;
   *) exit 2 ;;
 esac
@@ -85,6 +95,7 @@ exit 0
 		EngineBin:         engineBin,
 		DockerBin:         "docker",
 		OpenMSRoot:        openmsRoot,
+		LibraryDir:        libraryDir,
 		MaxConcurrentJobs: 2,
 	})
 	if err != nil {
@@ -352,6 +363,74 @@ func TestProjectSampleUploadRegisterAndRunAPI(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	// Library catalog, candidate review and auditable export.
+	status, libraries := doJSONRequest(t, "GET", ts.URL+"/api/libraries", nil)
+	if status != 200 || len(libraries["libraries"].([]any)) != 2 {
+		t.Fatalf("library catalog failed: %d %v", status, libraries)
+	}
+	status, cands := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/library-candidates?polarity=neg&type=spectrum", nil)
+	if status != 200 || cands["total"].(float64) != 2 || len(cands["rows"].([]any)) != 2 {
+		t.Fatalf("library candidates failed: %d %v", status, cands)
+	}
+	firstRow := cands["rows"].([]any)[0].(map[string]any)
+	if firstRow["candidate_key"] != "spectrum:45:spec:1" || firstRow["decision"] != "pending" {
+		t.Fatalf("unexpected candidate row: %v", firstRow)
+	}
+	if status, _ := doJSONRequest(t, "POST", ts.URL+"/api/runs/"+runID+"/library-export", map[string]any{"polarity": "neg"}); status != 400 {
+		t.Fatalf("export without accepted candidates should be 400, got %d", status)
+	}
+	if status, _ := doJSONRequest(t, "PUT", ts.URL+"/api/runs/"+runID+"/curation", map[string]any{
+		"polarity": "neg", "candidate_type": "spectrum", "feature_index": 82, "decision": "accepted",
+	}); status != 400 {
+		t.Fatalf("review missing spectrum id should be 400, got %d", status)
+	}
+	status, review := doJSONRequest(t, "PUT", ts.URL+"/api/runs/"+runID+"/curation", map[string]any{
+		"polarity": "neg", "candidate_type": "spectrum", "feature_index": 82, "library_spectrum_id": "spec:2",
+		"compound_name": "Deoxyglucose", "decision": "accepted", "note": "mirror supports", "reviewer": "qa",
+	})
+	if status != 200 || review["candidate_key"] != "spectrum:82:spec:2" || review["decision"] != "accepted" {
+		t.Fatalf("accept spectrum candidate failed: %d %v", status, review)
+	}
+	status, compoundReview := doJSONRequest(t, "PUT", ts.URL+"/api/runs/"+runID+"/curation", map[string]any{
+		"polarity": "neg", "candidate_type": "compound", "feature_index": 1, "compound_id": "c:1",
+		"adduct": "[M+FA-H]-", "compound_name": "5-Hydroxy-L-tryptophan", "decision": "accepted",
+	})
+	if status != 200 || compoundReview["candidate_key"] != "compound:1:c:1:[M+FA-H]-" {
+		t.Fatalf("accept compound candidate failed: %d %v", status, compoundReview)
+	}
+	status, tolerated := doJSONRequest(t, "PUT", ts.URL+"/api/runs/"+runID+"/curation", map[string]any{
+		"polarity": "neg", "candidate_type": "spectrum", "feature_index": 45, "library_spectrum_id": "spec:1",
+		"decision": "rejected",
+	})
+	if status != 200 || tolerated["decision"] != "rejected" {
+		t.Fatalf("reject candidate failed: %d %v", status, tolerated)
+	}
+	status, reviews := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/curation?polarity=neg", nil)
+	if status != 200 || len(reviews["reviews"].([]any)) != 3 {
+		t.Fatalf("curation list failed: %d %v", status, reviews)
+	}
+	status, acceptedCands := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/library-candidates?polarity=neg&decision=accepted", nil)
+	if status != 200 || acceptedCands["total"].(float64) != 1 || acceptedCands["rows"].([]any)[0].(map[string]any)["decision"] != "accepted" {
+		t.Fatalf("decision filter failed: %d %v", status, acceptedCands)
+	}
+	status, export := doJSONRequest(t, "POST", ts.URL+"/api/runs/"+runID+"/library-export", map[string]any{"polarity": "neg"})
+	if status != 201 || export["accepted"].(float64) != 2 || export["rows_written"].(float64) != 2 {
+		t.Fatalf("library export failed: %d %v", status, export)
+	}
+	downloadPath := export["download_path"].(string)
+	exportResp, err := http.Get(ts.URL + downloadPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exportBody, _ := io.ReadAll(exportResp.Body)
+	exportResp.Body.Close()
+	if exportResp.StatusCode != 200 || !strings.Contains(string(exportBody), "Deoxyglucose") || !strings.Contains(string(exportBody), "5-Hydroxy-L-tryptophan") {
+		t.Fatalf("library export download failed: %d %s", exportResp.StatusCode, exportBody)
+	}
+	if cd := exportResp.Header.Get("Content-Disposition"); !strings.Contains(cd, "attachment") {
+		t.Fatalf("expected attachment header, got %q", cd)
+	}
+
 	status, results := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/results", nil)
 	if status != 200 {
 		t.Fatalf("run results failed: %d %v", status, results)

@@ -90,4 +90,27 @@ export const api = {
   retryRun: (id) => request(`/api/runs/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
   runJobs: (id) => request(`/api/runs/${encodeURIComponent(id)}/jobs`),
   getRunResults: (id) => request(`/api/runs/${encodeURIComponent(id)}/results`),
+
+  listLibraries: () => request('/api/libraries'),
+  createLibraryMatch: (runId, payload) =>
+    request(`/api/runs/${encodeURIComponent(runId)}/library-match`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  listLibraryCandidates: (runId, params) =>
+    request(`/api/runs/${encodeURIComponent(runId)}/library-candidates${queryString(params)}`),
+  listCuration: (runId, params) =>
+    request(`/api/runs/${encodeURIComponent(runId)}/curation${queryString(params)}`),
+  saveCuration: (runId, payload) =>
+    request(`/api/runs/${encodeURIComponent(runId)}/curation`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  exportLibrary: (runId, payload) =>
+    request(`/api/runs/${encodeURIComponent(runId)}/library-export`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  libraryExportUrl: (runId, exportId) =>
+    `${base}/api/runs/${encodeURIComponent(runId)}/library-export/${encodeURIComponent(exportId)}/download`,
 }

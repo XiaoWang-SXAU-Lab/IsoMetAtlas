@@ -173,6 +173,27 @@ func TestPostgresStoreIntegration(t *testing.T) {
 	if got, _ := store.GetRun(run.ID); got == nil || got.Status != StatusSucceeded {
 		t.Fatalf("run upsert failed: %+v", got)
 	}
+	review := &LibraryReview{
+		RunID: run.ID, Polarity: "neg", CandidateKey: "spectrum:1:pgspec", CandidateType: "spectrum",
+		FeatureIndex: 1, LibrarySpectrumID: "pgspec", CompoundName: "PG compound",
+		Decision: "deferred", Note: "first", Reviewer: "pg", UpdatedAt: now(),
+	}
+	if err := store.SaveLibraryReview(review); err != nil {
+		t.Fatal(err)
+	}
+	review.Decision = "accepted"
+	review.Note = "updated"
+	review.UpdatedAt = now()
+	if err := store.SaveLibraryReview(review); err != nil {
+		t.Fatal(err)
+	}
+	gotReviews := store.ListLibraryReviews(run.ID, "neg")
+	if len(gotReviews) != 1 || gotReviews[0].Decision != "accepted" || gotReviews[0].Note != "updated" || gotReviews[0].LibrarySpectrumID != "pgspec" {
+		t.Fatalf("library reviews not read back: %+v", gotReviews)
+	}
+	if other := store.ListLibraryReviews(run.ID, "pos"); len(other) != 0 {
+		t.Fatalf("unexpected pos reviews: %+v", other)
+	}
 }
 
 func TestRebindPlaceholders(t *testing.T) {

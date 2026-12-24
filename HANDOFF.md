@@ -1,5 +1,40 @@
 # 开发交接 · 2026-12-02
 
+## 2026-12-24 M5 谱库候选人工审查 + 可审计建库导出
+
+- 后端：
+  - Store 迁移新增 `library_reviews`（SQLite/PostgreSQL，`run_id, polarity,
+    candidate_key` 唯一键 upsert；保存 decision/note/reviewer/time）；
+  - `--library-dir` / `ISOMETATLAS_LIBRARY_DIR` + `GET /api/libraries` 扫描
+    canonical 谱库/化合物库目录；
+  - `GET /api/runs/{id}/library-candidates`（polarity/type/status/decision/q/
+    offset/limit；返回 rows/total/decision_counts/status_counts）；
+  - `GET /api/runs/{id}/curation`、`PUT /api/runs/{id}/curation`（accepted/
+    rejected/deferred + note + reviewer，candidate_key 由服务端生成）；
+  - `POST /api/runs/{id}/library-export` 导出该 run/polarity 所有 accepted
+    评审到 `<run>/exports/library-export-<id>/`：`library-entries.tsv`（33 列）
+    + `library-export.json`（schema、计数、columns、SHA-256、边界说明）；
+    `GET /api/runs/{id}/library-export/{exportId}/download` 附件下载；
+  - 无 accepted 时导出 400；review 对应候选缺失时仍导出并追加
+    `candidate_row_missing` flag。
+- 前端：新增 `web/src/backend/LiveLibraryReview.vue` 并挂在 `BackendView` 的
+  `LiveEvidenceBrowser` 之后：
+  - 库目录选择/手动路径启动 library match（仅无 job 时显示），job 轮询与
+    failed/cancelled 重试；
+  - spectrum/compound 候选页签、状态/决策过滤、搜索、50 条分页、Accept/
+    Reject/Defer + 备注 + Reviewer，保存后本地更新计数并清除过期导出；
+  - 可审计导出区（计数、Export 按钮、导出结果、manifest 路径、TSV 下载）。
+- 验证：Go 单测新增 catalog/candidates/reviews/export 与 API 端到端断言；
+  `go test ./...`、`go vet ./...` 通过；真实 native run
+  `run-20261224-073708-e5e` + 缓存 MoNA/KEGG-gmx 库浏览器 QA：833 spectrum /
+  9,718 compound 候选；接受 `2-DEOXY-D-GLUCOSE` 与 `5-Hydroxy-L-tryptophan`，
+  过滤/导出/下载/刷新持久化均通过，0 console/page error；390px 无页面横向
+  溢出。QA 产生的 2 条评审与导出目录已从演示 DB/run 清理，候选保持 pending。
+- 当前运行：API `127.0.0.1:8080` 已带 `--library-dir
+  ~/Library/Caches/IsoMetAtlas/libraries` 重启；preview `4173`、web dist 已重建。
+- 剩余：校准 FDR/RT 模型、批量/多 run 建库合并与版本发布；M4 的 live
+  annotation/network 完整步骤视图；auth/多租户与桌面打包。
+
 ## 2026-12-24 M5 谱库匹配 MVP（Rust `library-match` + Go job/API）
 
 - 新增 `engine/src/library.rs` + CLI `imat-engine library-match`：

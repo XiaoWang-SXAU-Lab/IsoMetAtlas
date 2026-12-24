@@ -45,6 +45,12 @@ func New(manager *jobs.Manager, webDir string) http.Handler {
 	mux.HandleFunc("GET /api/runs/{id}/jobs", s.runJobs)
 	mux.HandleFunc("GET /api/runs/{id}/results", s.runResults)
 	mux.HandleFunc("POST /api/runs/{id}/library-match", s.runLibraryMatch)
+	mux.HandleFunc("GET /api/libraries", s.listLibraries)
+	mux.HandleFunc("GET /api/runs/{id}/library-candidates", s.listLibraryCandidates)
+	mux.HandleFunc("GET /api/runs/{id}/curation", s.listLibraryReviews)
+	mux.HandleFunc("PUT /api/runs/{id}/curation", s.saveLibraryReview)
+	mux.HandleFunc("POST /api/runs/{id}/library-export", s.exportLibrary)
+	mux.HandleFunc("GET /api/runs/{id}/library-export/{exportId}/download", s.downloadLibraryExport)
 	mux.HandleFunc("GET /api/jobs/{id}/artifacts", s.listArtifacts)
 	mux.HandleFunc("GET /api/jobs/{id}/tables", s.listTables)
 	mux.HandleFunc("GET /api/jobs/{id}/table", s.getTable)
@@ -223,7 +229,7 @@ func cors(next http.Handler) http.Handler {
 		if origin == "http://localhost:5173" || origin == "http://127.0.0.1:5173" {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 		}
 		if r.Method == http.MethodOptions {

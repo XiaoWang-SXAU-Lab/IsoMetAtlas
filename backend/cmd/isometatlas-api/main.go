@@ -29,6 +29,7 @@ func main() {
 	dockerBin := flag.String("docker-bin", envOr("ISOMETATLAS_DOCKER_BIN", "docker"), "docker executable")
 	openmsRoot := flag.String("openms-root", envOr("ISOMETATLAS_OPENMS_ROOT", ""), "native OpenMS root (bin/, lib/, share/OpenMS); empty uses Docker")
 	dbURL := flag.String("db-url", envOr("ISOMETATLAS_DATABASE_URL", ""), "PostgreSQL DSN; empty uses local SQLite <data-dir>/isometatlas.db")
+	libraryDir := flag.String("library-dir", envOr("ISOMETATLAS_LIBRARY_DIR", ""), "directory containing canonical library subfolders (library-spectra.tsv/library-compounds.tsv)")
 	webDir := flag.String("web-dir", envOr("ISOMETATLAS_WEB_DIR", filepath.Join(buildRoot, "web-dist")), "built Vue directory")
 	maxJobs := flag.Int("max-jobs", 2, "maximum concurrently executing jobs")
 	flag.Parse()
@@ -39,6 +40,7 @@ func main() {
 		EngineBin:         *engineBin,
 		DockerBin:         *dockerBin,
 		OpenMSRoot:        *openmsRoot,
+		LibraryDir:        *libraryDir,
 		MaxConcurrentJobs: *maxJobs,
 	})
 	if err != nil {

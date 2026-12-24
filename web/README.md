@@ -156,14 +156,23 @@ workbench topbar and directly at `#/backend` (aliases `#/live`, `#/projects`).
   and CSV/Parquet source selection; plus a generic Parquet artifact browser.
   Both use `/api/jobs/{id}/tables` and `/api/jobs/{id}/table` (backend now
   reads `.parquet` with parquet-go and lists it with CSV/TSV).
+- **spectral library curation** (`LiveLibraryReview.vue`): start a library
+  match from the backend library catalog (`GET /api/libraries`) or custom
+  canonical paths, poll the `library_match` job (retry failed/cancelled jobs),
+  then review `MS2 spectrum candidates` / `MS1 compound candidates` with
+  status/decision filters, search, 50-row paging, accept/reject/defer buttons
+  and reviewer notes (`GET /api/runs/{id}/library-candidates`,
+  `PUT /api/runs/{id}/curation`). Accepted entries export to an auditable TSV
+  plus hash manifest and download link (`POST /api/runs/{id}/library-export`).
 
 In Vite dev/preview the `/api` proxy forwards to `127.0.0.1:8080` (configured in
 `vite.config.js`). Start the API with `isometatlas-api --addr 127.0.0.1:8080`
 (the same binary also serves the built web UI at `:8080` directly). When the
 API is offline the page shows an explicit offline panel instead of fake data.
 The stored real-evidence workbench (`#/` and `#/step/:id`) remains unchanged
-and is still a read-only view of the legacy 4-run export; live-run result
-browsers for assigned MS2/network/annotation tables are the next M4 increment.
+and is still a read-only view of the legacy 4-run export. Live-run review now
+covers results, assignment/Parquet evidence and library curation/export; full
+live annotation/network step views remain a later M4 increment.
 
 ## Checks / build
 

@@ -239,7 +239,12 @@ Acceptance criteria:
       see `docs/ms2-fragment-shifts-20261204.md`);
 - [x] candidate evidence tables (2026-12-24: `library-candidates.csv` +
       `library-compounds-candidates.csv` + summary; real MoNA/KEGG-gmx smoke);
-- [ ] manual curation/acceptance workflow and auditable library export.
+- [x] manual curation/acceptance workflow and auditable library export
+      (2026-12-24: `library_reviews` store, `/api/runs/{id}/curation`,
+      `/api/runs/{id}/library-candidates`, `/api/libraries`, library export
+      TSV + hashed manifest/download; `LiveLibraryReview.vue`; real-run
+      browser QA; `docs/library-matching-20261224.md`);
+- [ ] calibrated FDR / RT models and bulk / multi-run library release workflow.
 
 ## M6 — Validation and packaging
 

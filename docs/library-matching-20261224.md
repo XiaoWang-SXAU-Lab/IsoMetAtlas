@@ -128,12 +128,100 @@ Run on the native 4-run project (`run-20261224-073708-e5e`):
 - 9,718 compound-ion candidates across 6,556 features (top 3 per feature);
 - runtime ~2 s; `library-match-summary.json` in `<run>/library/neg/`.
 
+## Curation, review and auditable library export (2026-12-24)
+
+Library match candidates can be reviewed per run and polarity, then exported
+as a ¹³C library TSV with a hashed manifest.
+
+### Backend
+
+- `--library-dir` / `ISOMETATLAS_LIBRARY_DIR` scans immediate subfolders for
+  canonical `library-spectra.tsv` / `library-compounds.tsv` files.
+  `GET /api/libraries` returns the catalog (`id`, `name`, `spectra_path`,
+  `compounds_path`, `has_spectra`, `has_compounds`).
+- Reviews are persisted in the `library_reviews` table (SQLite/PostgreSQL
+  upsert keyed by `run_id, polarity, candidate_key`):
+  - spectrum candidate key: `spectrum:<feature_index>:<library_spectrum_id>`
+  - compound candidate key: `compound:<feature_index>:<compound_id>:<adduct>`
+  - decisions: `accepted`, `rejected`, `deferred`; free-text note (≤2000
+    chars), reviewer label (default `local`) and `updated_at`.
+- Endpoints:
+  - `GET /api/runs/{id}/library-candidates?polarity=&type=spectrum|compound&status=&decision=&q=&offset=&limit=`
+    reads the latest succeeded `library_match` job for the run/polarity, joins
+    persisted decisions, supports exact status / decision filters and a
+    case-insensitive substring query over compound name, library ids, sample
+    and feature index; returns rows, total, decision/status counts and paging.
+  - `GET /api/runs/{id}/curation?polarity=` lists reviews.
+  - `PUT /api/runs/{id}/curation` upserts one review (`polarity`,
+    `candidate_type`, `feature_index`, `library_spectrum_id` or
+    `compound_id`+`adduct`, `compound_name`, `decision`, `note`, `reviewer`);
+    invalid shapes return 400.
+  - `POST /api/runs/{id}/library-export` with `{"polarity":"neg"}` exports all
+    currently `accepted` reviews for the run/polarity to
+    `<run>/exports/library-export-<export-id>/` (rejected/deferred are not
+    included; 400 if no entries are accepted). Response includes `export_id`,
+    paths, accepted/rows counts and `download_path`.
+  - `GET /api/runs/{id}/library-export/{export_id}/download` downloads
+    `library-entries.tsv` as an attachment.
+- Export columns (tab-separated, header row):
+  `run_id, project_id, polarity, export_id, exported_at, decision, reviewer,
+  note, candidate_type, candidate_key, feature_index, query_mz,
+  query_rt_seconds, query_sample, library_spectrum_id, library_source,
+  compound_id, compound_name, formula, inchikey, adduct, library_precursor_mz,
+  precursor_error_ppm, cosine, matched_fraction, matched_peaks, decoy_cosine,
+  score_margin, status, flags, theoretical_mz, mz_error_ppm, license`.
+  Missing candidate rows (e.g. a review saved against a non-existent
+  candidate key) are still exported with `candidate_row_missing` appended to
+  `flags` instead of silently dropped.
+- `library-export.json` manifest: schema version, export/run/project ids,
+  polarity, generated timestamp, source job id/out_dir, accepted/rejected/
+  deferred/total review counts, rows written, `library-entries.tsv` bytes +
+  SHA-256, column list and explicit limitations notes (curated evidence, not
+  identity confirmation or calibrated FDR; library licence/redistribution
+  fields travel with rows).
+
+### Frontend (`web/src/backend/LiveLibraryReview.vue`)
+
+Embedded below the live results and evidence browsers on the selected run:
+
+- library match job card: polarity select, catalog/manual library-path start
+  form when no job exists, progress polling, failed/cancelled status with
+  retry (fresh output directory), succeeded job metadata;
+- candidate review queue: `MS2 spectrum candidates` / `MS1 compound
+  candidates` tabs, status + decision filters, substring search, pagination
+  (50/page), decision counts, accept/reject/defer buttons with per-row note
+  input and reviewer name, persisted through `PUT /curation`;
+- auditable export card: accepted/rejected/deferred totals, export button,
+  resulting export id/counts, manifest path and TSV download link;
+- responsive layout: page-level width stays within the viewport at 390 px;
+  the wide candidate table scrolls inside its own wrapper.
+
+### Verified
+
+- Go tests: `TestLibraryCatalog`, `TestListLibraryCandidatesAndReviews`,
+  `TestSaveLibraryReviewValidation`, `TestExportRunLibrary`; API pipeline
+  test covers `/api/libraries`, candidate listing/filtering, accept/reject
+  endpoints, export + attachment download; PostgreSQL store integration test
+  covers `library_reviews` upsert/list when run with a database URL.
+- Browser QA on the real native run with cached MoNA/KEGG-gmx libraries:
+  833 spectrum candidates / 9,718 compound candidates loaded; accepted
+  `2-DEOXY-D-GLUCOSE` (cosine 0.581, `ms2_supported`) and
+  `5-Hydroxy-L-tryptophan` (`ms1_exact_mass`); accepted filter returned the
+  persisted row; both exported to a 33-column TSV (2 rows, licence/provenance
+  fields present) and downloaded; reload preserved decisions; 0 console/page
+  errors; 390 px viewport `scrollWidth == 390`, table scrolled inside a
+  250 px wrapper. QA decisions/export were cleaned from the demo database
+  afterwards, leaving the run's candidates pending.
+
 ## Limits / next
 
 - No calibrated FDR, no retention-time prediction, no spectral quality model;
   decoy is a deterministic control only.
-- No manual curation/acceptance or library export yet; candidate tables are
-  evidence inputs for the next increment.
+- Compound candidates are MS1 exact-mass evidence only (`ms1_exact_mass`) and
+  are never mixed into the MS2 cosine status column; manual acceptance is the
+  reviewer's judgement, and exports preserve that provenance.
 - Library files are preparation artifacts under local cache; provenance and
   licence strings travel with candidates but redistribution rights are not
   granted.
+- Still open: larger accepted-library workflow features (bulk review,
+  multi-run merging, versioned library release), calibrated FDR/RT models.

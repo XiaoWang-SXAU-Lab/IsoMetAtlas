@@ -6,6 +6,20 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
 
 ### Added
 
+- **Library candidate curation + auditable ¹³C library export** (backend + web):
+  new `library_reviews` store table (SQLite/PostgreSQL upsert), review/candidate
+  APIs (`GET /api/libraries`, `GET /api/runs/{id}/library-candidates`,
+  `GET/PUT /api/runs/{id}/curation`), and synchronous export
+  (`POST /api/runs/{id}/library-export`, attachment download) that writes
+  `exports/library-export-<id>/library-entries.tsv` plus a SHA-256
+  `library-export.json` manifest for accepted reviews only. The new
+  `LiveLibraryReview.vue` panel lets a reviewer start/retry library matching
+  (with `--library-dir` catalog or manual paths), filter/page spectrum and
+  compound candidates, accept/reject/defer each row with notes and reviewer,
+  and download the exported TSV. Real-run browser QA accepted two candidates
+  (spectrum + compound), verified persistence/filtering/export download at
+  1440 px and no overflow at 390 px; details in
+  `docs/library-matching-20261224.md`.
 - **Rust spectral/compound library matching MVP**: `imat-engine library-match`
   reads canonical `library-spectra.tsv` and optional `library-compounds.tsv`,
   resolves observed MS2 scans through Rust assignments and native mzML, scores

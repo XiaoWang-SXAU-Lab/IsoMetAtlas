@@ -3,8 +3,9 @@
 Status: **M3 orchestration implemented for local desktop deployments**
 (SQLite store, project/sample registry, mzML upload/register, full-run
 pipeline orchestration, OpenMS and Rust process runners, cancellation, logs,
-artifacts, retries and restart recovery). PostgreSQL/server deployment and
-authentication remain a later server milestone.
+artifacts, retries and restart recovery), plus PostgreSQL store option and
+Rust spectral/compound library matching with curation and auditable library
+export. Authentication remains a later server milestone.
 
 The Go API invokes OpenMS and Rust as separate processes in isolated run
 directories, records the command, log, exit code and artifacts, and serves the
@@ -57,7 +58,12 @@ that contains `bin/`, `lib/` and `share/OpenMS`:
 
 Environment equivalents: `ISOMETATLAS_ADDR`, `ISOMETATLAS_DATA_DIR`,
 `ISOMETATLAS_BUILD_ROOT`, `ISOMETATLAS_ENGINE_BIN`, `ISOMETATLAS_DOCKER_BIN`,
-`ISOMETATLAS_OPENMS_ROOT`, `ISOMETATLAS_WEB_DIR`, `ISOMETATLAS_DATABASE_URL`.
+`ISOMETATLAS_OPENMS_ROOT`, `ISOMETATLAS_WEB_DIR`, `ISOMETATLAS_DATABASE_URL`,
+`ISOMETATLAS_LIBRARY_DIR`. `--library-dir` / `ISOMETATLAS_LIBRARY_DIR` points to
+a directory whose immediate subfolders contain canonical `library-spectra.tsv`
+and/or `library-compounds.tsv` files; `GET /api/libraries` exposes the catalog
+for the live projects UI and `POST /api/runs/{id}/library-match` accepts either
+resolved paths or a catalog entry's `spectra_path`/`compounds_path`.
 
 `--db-url` / `ISOMETATLAS_DATABASE_URL` selects PostgreSQL (server deployments);
 when empty the API uses the local SQLite store at
@@ -313,6 +319,33 @@ is handled inside the store. On API startup, any job or run left
 `queued`/`running` by a crash or restart is marked failed with an
 "interrupted by API restart" error, and both can be retried explicitly.
 
+## Library matching, curation and export
+
+- `POST /api/runs/{id}/library-match` creates a `library_match` job (Rust
+  `imat-engine library-match`) using the run's consensus TSV, assignments and
+  work root; outputs `<run>/library/<polarity>/library-candidates.csv`,
+  `library-compounds-candidates.csv`, `library-match-summary.json`.
+- `GET /api/libraries` returns configured library folders from
+  `--library-dir`.
+- `GET /api/runs/{id}/library-candidates` serves the latest succeeded library
+  job's candidates with `polarity`, `type=spectrum|compound`, `status`,
+  `decision`, `q`, `offset`, `limit` (max 200) filters plus decision/status
+  counts. Persisted reviews are joined by `candidate_key`.
+- `GET /api/runs/{id}/curation` lists stored reviews for a run/polarity.
+- `PUT /api/runs/{id}/curation` upserts an `accepted` / `rejected` / `deferred`
+  review (`candidate_type`, `feature_index`, candidate identifier, `note`,
+  `reviewer`). Reviews are stored in `library_reviews` (SQLite and PostgreSQL).
+- `POST /api/runs/{id}/library-export` writes accepted reviews for the run and
+  polarity into `<run>/exports/library-export-<id>/library-entries.tsv` plus
+  `library-export.json` (counts, columns, SHA-256, explicit limitations), and
+  returns paths/counts plus `download_path`.
+- `GET /api/runs/{id}/library-export/{export_id}/download` returns the TSV as
+  an attachment. Export ids are validated to `[A-Za-z0-9_-]+`.
+- Curation is local single-reviewer state; exports preserve per-row reviewer,
+  notes, evidence scores, status, flags and library provenance/licence text.
+  Exporting an empty accepted set returns 400. See
+  `docs/library-matching-20261224.md` for full details and QA evidence.
+
 ## Cancellation
 
 A running job receives a context cancellation. Rust engine processes are killed
@@ -332,7 +365,8 @@ that has already exited is ignored.
   persistence, PostgreSQL store option and server Docker/Compose deployment
   (`deploy/`).
 - Implemented in M4 so far: live projects view, live run result summaries and
-  charts, MS1–MS2 assignment browser with ambiguity-quality filters, and
-  Parquet table browser via the table API.
+  charts, MS1–MS2 assignment browser with ambiguity-quality filters, Parquet
+  table browser via the table API, spectral/compound library matching, and a
+  curation review queue with auditable TSV library export.
 - Still later: authentication/multi-tenancy, live run detail plotting for all
-  artifact columns, and desktop installers.
+  artifact columns, calibrated FDR/RT scoring, and desktop installers.

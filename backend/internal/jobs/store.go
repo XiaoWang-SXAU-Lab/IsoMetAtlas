@@ -180,6 +180,22 @@ func (s *Store) migrate() error {
 			steps_json TEXT NOT NULL DEFAULT '[]'
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_runs_project ON runs(project_id);`,
+		`CREATE TABLE IF NOT EXISTS library_reviews (
+			run_id TEXT NOT NULL,
+			polarity TEXT NOT NULL,
+			candidate_key TEXT NOT NULL,
+			candidate_type TEXT NOT NULL,
+			feature_index INTEGER NOT NULL,
+			library_spectrum_id TEXT NOT NULL DEFAULT '',
+			compound_id TEXT NOT NULL DEFAULT '',
+			adduct TEXT NOT NULL DEFAULT '',
+			compound_name TEXT NOT NULL DEFAULT '',
+			decision TEXT NOT NULL,
+			note TEXT NOT NULL DEFAULT '',
+			reviewer TEXT NOT NULL DEFAULT '',
+			updated_at TEXT NOT NULL,
+			PRIMARY KEY (run_id, polarity, candidate_key)
+		);`,
 	}
 	for _, stmt := range stmts {
 		if _, err := s.exec(stmt); err != nil {
@@ -574,6 +590,83 @@ func (s *Store) ListRuns(projectID string) []*Run {
 			continue
 		}
 		out = append(out, run)
+	}
+	return out
+}
+
+// ---------------------------------------------------- library reviews ----
+
+func (s *Store) SaveLibraryReview(r *LibraryReview) error {
+	if r == nil || r.RunID == "" || r.Polarity == "" || r.CandidateKey == "" {
+		return fmt.Errorf("run_id, polarity and candidate_key are required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.exec(`
+		INSERT INTO library_reviews (
+			run_id, polarity, candidate_key, candidate_type, feature_index,
+			library_spectrum_id, compound_id, adduct, compound_name,
+			decision, note, reviewer, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(run_id, polarity, candidate_key) DO UPDATE SET
+			candidate_type = excluded.candidate_type,
+			feature_index = excluded.feature_index,
+			library_spectrum_id = excluded.library_spectrum_id,
+			compound_id = excluded.compound_id,
+			adduct = excluded.adduct,
+			compound_name = excluded.compound_name,
+			decision = excluded.decision,
+			note = excluded.note,
+			reviewer = excluded.reviewer,
+			updated_at = excluded.updated_at`,
+		r.RunID, r.Polarity, r.CandidateKey, r.CandidateType, r.FeatureIndex,
+		r.LibrarySpectrumID, r.CompoundID, r.Adduct, r.CompoundName,
+		r.Decision, r.Note, r.Reviewer, r.UpdatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("save library review: %w", err)
+	}
+	return nil
+}
+
+const reviewColumns = `run_id, polarity, candidate_key, candidate_type, feature_index,
+	library_spectrum_id, compound_id, adduct, compound_name,
+	decision, note, reviewer, updated_at`
+
+func scanLibraryReview(scanner interface{ Scan(...any) error }) (*LibraryReview, error) {
+	r := &LibraryReview{}
+	if err := scanner.Scan(
+		&r.RunID, &r.Polarity, &r.CandidateKey, &r.CandidateType, &r.FeatureIndex,
+		&r.LibrarySpectrumID, &r.CompoundID, &r.Adduct, &r.CompoundName,
+		&r.Decision, &r.Note, &r.Reviewer, &r.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+func (s *Store) ListLibraryReviews(runID, polarity string) []*LibraryReview {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	query := `SELECT ` + reviewColumns + ` FROM library_reviews WHERE run_id = ?`
+	args := []any{runID}
+	if polarity != "" {
+		query += ` AND polarity = ?`
+		args = append(args, polarity)
+	}
+	query += ` ORDER BY updated_at DESC, candidate_key ASC`
+	rows, err := s.query(query, args...)
+	if err != nil {
+		return []*LibraryReview{}
+	}
+	defer rows.Close()
+	out := make([]*LibraryReview, 0)
+	for rows.Next() {
+		review, err := scanLibraryReview(rows)
+		if err != nil {
+			continue
+		}
+		out = append(out, review)
 	}
 	return out
 }
