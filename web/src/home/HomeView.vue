@@ -231,6 +231,10 @@ function openWorkbench() {
   emit('open-workbench')
 }
 
+function openLiveWorkbench() {
+  if (typeof window !== 'undefined') window.location.hash = '#/workbench'
+}
+
 function onSecondary() {
   const action = secondaryAction.value
   if (action.kind === 'step') openStep(action.stepId)
@@ -256,15 +260,15 @@ function onSecondary() {
           <button type="button" @click="scrollTo('workflow')">The workflow</button>
           <button type="button" @click="scrollTo('evidence')">The evidence</button>
           <button type="button" @click="scrollTo('scope')">Scope</button>
-          <a class="home-live-link" href="#/backend">Live projects</a>
+          <a class="home-live-link" href="#/workbench">Live Workbench</a>
         </nav>
 
         <div class="home-nav-actions">
           <span class="home-status" :title="workspaceStatus">
             <i aria-hidden="true"></i>{{ workspaceStatus }}
           </span>
-          <button class="home-open" type="button" @click="openWorkbench">
-            Open workbench
+          <button class="home-open" type="button" @click="openLiveWorkbench">
+            Open Live Workbench
             <PhArrowRight :size="14" weight="bold" aria-hidden="true" />
           </button>
         </div>
@@ -296,9 +300,13 @@ function onSecondary() {
             </p>
 
             <div class="hero-actions">
-              <button class="home-btn home-btn--primary home-btn--lg" type="button" @click="openWorkbench">
-                Open the workbench
+              <button class="home-btn home-btn--primary home-btn--lg" type="button" @click="openLiveWorkbench">
+                Open Live Workbench
                 <PhArrowRight :size="17" weight="bold" aria-hidden="true" />
+              </button>
+              <button class="home-btn home-btn--text" type="button" @click="openWorkbench">
+                Open legacy demo
+                <PhArrowRight :size="15" weight="bold" aria-hidden="true" />
               </button>
               <button class="home-btn home-btn--text" type="button" @click="onSecondary">
                 {{ secondaryAction.label }}
@@ -745,8 +753,8 @@ function onSecondary() {
             </div>
 
             <div class="close-actions">
-              <button class="home-btn home-btn--primary home-btn--lg" type="button" @click="openWorkbench">
-                Open the workbench
+              <button class="home-btn home-btn--primary home-btn--lg" type="button" @click="openLiveWorkbench">
+                Open Live Workbench
                 <PhArrowRight :size="17" weight="bold" aria-hidden="true" />
               </button>
               <button v-if="networkUnlocked" class="home-btn home-btn--ghost" type="button" @click="openStep('network')">
@@ -786,7 +794,8 @@ function onSecondary() {
         <div class="footer-links">
           <button type="button" @click="scrollTo('workflow')">Workflow</button>
           <button type="button" @click="scrollTo('scope')">Scope</button>
-          <button type="button" @click="openWorkbench">Workbench</button>
+          <button type="button" @click="openLiveWorkbench">Live Workbench</button>
+          <button type="button" @click="openWorkbench">Legacy demo</button>
         </div>
       </div>
     </footer>

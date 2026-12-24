@@ -9,7 +9,7 @@ import NewProjectDialog from './components/NewProjectDialog.vue'
 import ToastStack from './components/ToastStack.vue'
 import FigureViewer from './components/charts/FigureViewer.vue'
 import HomeView from './home/HomeView.vue'
-import BackendView from './backend/BackendView.vue'
+import LiveWorkbench from './workbench/LiveWorkbench.vue'
 import RealInitView from './steps/real/RealInitView.vue'
 import RealPeakView from './steps/real/RealPeakView.vue'
 import RealQcView from './steps/real/RealQcView.vue'
@@ -42,9 +42,9 @@ const newProjectOpen = ref(false)
 // for one frame before onMounted() runs syncFromHash().
 const initialHash = typeof window !== 'undefined' ? window.location.hash || '' : ''
 const initialRoute = /^#\/step\//.test(initialHash)
-  ? 'workbench'
-  : /^#\/(backend|live|projects)(?:$|[/?])/.test(initialHash)
-    ? 'backend'
+  ? 'demo'
+  : /^#\/(workbench|backend|live|projects)(?:$|[/?])/.test(initialHash)
+    ? 'live'
     : 'home'
 const route = ref(initialRoute)
 const currentView = computed(() => views[workspace.activeStep] || RealInitView)
@@ -68,11 +68,11 @@ function syncFromHash() {
     return
   }
 
-  // Live backend projects & runs view.
-  if (raw === '#/backend' || raw === '#/live' || raw === '#/projects') {
-    const changed = route.value !== 'backend'
-    route.value = 'backend'
-    if (raw !== '#/backend') window.history.replaceState(null, '', '#/backend')
+  // Unified Live Workbench (aliases redirect to the canonical hash).
+  if (/^#\/(workbench|backend|live|projects)(?:$|[/?])/.test(raw)) {
+    const changed = route.value !== 'live'
+    route.value = 'live'
+    if (!raw.startsWith('#/workbench')) window.history.replaceState(null, '', '#/workbench')
     if (changed) window.scrollTo({ top: 0 })
     return
   }
@@ -82,7 +82,7 @@ function syncFromHash() {
     const id = match[1]
     if (STEPS.some((entry) => entry.id === id) && isUnlocked(id)) {
       const changed = route.value !== 'workbench' || workspace.activeStep !== id
-      route.value = 'workbench'
+      route.value = 'demo'
       if (workspace.activeStep !== id && !workspace.running) {
         workspace.activeStep = id
       }
@@ -92,7 +92,7 @@ function syncFromHash() {
 
     // A locked or unknown step hash falls back to the current workspace step.
     if (STEPS.some((entry) => entry.id === id)) {
-      route.value = 'workbench'
+      route.value = 'demo'
       window.history.replaceState(null, '', `#/step/${workspace.activeStep}`)
       return
     }
@@ -106,7 +106,7 @@ function syncFromHash() {
 function openStep(id) {
   if (!STEP_IDS.includes(id) || !isUnlocked(id) || workspace.running) return
   workspace.activeStep = id
-  route.value = 'workbench'
+  route.value = 'demo'
   const target = `#/step/${id}`
   if (window.location.hash !== target) window.location.hash = target
   window.scrollTo({ top: 0 })
@@ -121,12 +121,12 @@ watch(
   () => {
     if (typeof document === 'undefined') return
     if (route.value === 'home') {
-      document.title = 'IsoMetAtlas — real evidence workbench'
-    } else if (route.value === 'backend') {
-      document.title = 'Live projects · IsoMetAtlas'
+      document.title = 'IsoMetAtlas — Live Workbench for 13C metabolomics'
+    } else if (route.value === 'live') {
+      document.title = 'Live Workbench · IsoMetAtlas'
     } else {
       const step = activeStepMeta()
-      document.title = `${step.nav} · ${workspace.project.name} · IsoMetAtlas`
+      document.title = `${step.nav} · Legacy demo · IsoMetAtlas`
     }
   },
   { immediate: true },
@@ -149,7 +149,7 @@ onBeforeUnmount(() => {
     @open-workbench="openWorkbench"
   />
 
-  <BackendView v-else-if="route === 'backend'" />
+  <LiveWorkbench v-else-if="route === 'live'" />
 
   <div v-else class="app-frame">
       <a class="skip-link" href="#main-content">Skip to results</a>
@@ -165,6 +165,11 @@ onBeforeUnmount(() => {
         <AppTopbar @new-project="newProjectOpen = true" />
         <main id="main-content" class="page-frame" tabindex="-1">
           <div class="stage-stack">
+            <aside class="legacy-demo-banner" role="note">
+              <strong>Legacy precomputed demo — read only.</strong>
+              This fixture shows the old four-run reference export; it is not your live data and cannot run analyses.
+              <a href="#/workbench">Open Live Workbench</a>
+            </aside>
             <StageHeader />
 
             <StepRunning v-if="isRunning" />
@@ -191,3 +196,27 @@ onBeforeUnmount(() => {
 
   <ToastStack />
 </template>
+
+<style scoped>
+.legacy-demo-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  margin-bottom: 12px;
+  padding: 8px 11px;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.legacy-demo-banner strong {
+  color: #78350f;
+}
+.legacy-demo-banner a {
+  color: var(--color-secondary);
+  font-weight: 600;
+}
+</style>

@@ -158,6 +158,9 @@ func TestWorkflowGatedRunAPI(t *testing.T) {
 
 	// Step 3-7 sequential gate path.
 	runAndApproveWorkflowStep(t, ts.URL, runID, "qc_assessment", nil)
+	if status, qcResp := doJSONRequest(t, "GET", ts.URL+"/api/runs/"+runID+"/qc", nil); status != 200 || qcResp["available"] != true || qcResp["summary"] == nil {
+		t.Fatalf("QC summary endpoint failed: %d %v", status, qcResp)
+	}
 	runAndApproveWorkflowStep(t, ts.URL, runID, "ms2_association", nil)
 	runAndApproveWorkflowStep(t, ts.URL, runID, "isotope_mirror", nil)
 	runAndApproveWorkflowStep(t, ts.URL, runID, "feature_network", nil)

@@ -45,13 +45,15 @@ type LibraryReviewInput struct {
 }
 
 type LibraryCatalogEntry struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	Directory     string `json:"directory"`
-	SpectraPath   string `json:"spectra_path,omitempty"`
-	CompoundsPath string `json:"compounds_path,omitempty"`
-	HasSpectra    bool   `json:"has_spectra"`
-	HasCompounds  bool   `json:"has_compounds"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Directory      string `json:"directory"`
+	SpectraPath    string `json:"spectra_path,omitempty"`
+	CompoundsPath  string `json:"compounds_path,omitempty"`
+	HasSpectra     bool   `json:"has_spectra"`
+	HasCompounds   bool   `json:"has_compounds"`
+	SpectraCount   int    `json:"spectra_count"`
+	CompoundsCount int    `json:"compounds_count"`
 }
 
 type LibraryCandidatesPage struct {
@@ -106,11 +108,13 @@ func (m *Manager) LibraryCatalog() []LibraryCatalogEntry {
 		if info, err := os.Stat(spectra); err == nil && info.Mode().IsRegular() {
 			entry.SpectraPath = spectra
 			entry.HasSpectra = true
+			entry.SpectraCount = countTSVDataRows(spectra)
 		}
 		compounds := filepath.Join(dir, "library-compounds.tsv")
 		if info, err := os.Stat(compounds); err == nil && info.Mode().IsRegular() {
 			entry.CompoundsPath = compounds
 			entry.HasCompounds = true
+			entry.CompoundsCount = countTSVDataRows(compounds)
 		}
 		if entry.HasSpectra || entry.HasCompounds {
 			out = append(out, entry)
@@ -661,4 +665,18 @@ func (m *Manager) LibraryExportFilePath(runID, exportID string) (string, error) 
 		return "", notFoundf("library export %q not found", exportID)
 	}
 	return path, nil
+}
+
+// countTSVDataRows returns the number of data rows in a TSV file, excluding
+// the header line and trailing blank lines. Unreadable files count as 0.
+func countTSVDataRows(path string) int {
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) == 0 {
+		return 0
+	}
+	lines := strings.Split(strings.TrimRight(string(data), "\r\n"), "\n")
+	if len(lines) <= 1 {
+		return 0
+	}
+	return len(lines) - 1
 }

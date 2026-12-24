@@ -98,7 +98,7 @@ func (m *Manager) createRun(projectID string, rawCfg PipelineConfig, retryOf str
 		if step.Kind == "openms_consensus" {
 			continue
 		}
-		kind, req, err := pipelineStepRequest(run, step.Key)
+		kind, req, err := m.pipelineStepRequest(run, step.Key)
 		if err != nil {
 			return nil, invalidf("step %s: %v", step.Key, err)
 		}
@@ -317,7 +317,7 @@ func relRunPath(run *Run, parts ...string) string {
 	return filepath.ToSlash(filepath.Join(all...))
 }
 
-func pipelineStepRequest(run *Run, stepKey string) (string, map[string]any, error) {
+func (m *Manager) pipelineStepRequest(run *Run, stepKey string) (string, map[string]any, error) {
 	cfg := run.Config
 	switch stepKey {
 	case "featurefinder":
@@ -374,15 +374,15 @@ func pipelineStepRequest(run *Run, stepKey string) (string, map[string]any, erro
 		return "ms2_mirror", req, nil
 	case "network:neg", "network:pos":
 		pol := strings.TrimPrefix(stepKey, "network:")
-		adducts := "configs/relations/adducts-negative.csv"
+		adductsRel := "relations/adducts-negative.csv"
 		if pol == "pos" {
-			adducts = "configs/relations/adducts-positive.csv"
+			adductsRel = "relations/adducts-positive.csv"
 		}
 		req := mergeStepParams(map[string]any{
 			"consensus": filepath.Join(run.RunDir, "consensus", pol+".tsv"),
 			"out_dir":   filepath.Join(run.RunDir, "network", pol),
-			"adducts":   adducts,
-			"losses":    "configs/relations/neutral-losses.csv",
+			"adducts":   m.configPath(adductsRel),
+			"losses":    m.configPath("relations/neutral-losses.csv"),
 		}, cfg.Network)
 		return "feature_network", req, nil
 	default:
@@ -419,7 +419,7 @@ func (m *Manager) executeRun(ctx context.Context, run *Run) {
 		step.Error = ""
 		_ = m.store.SaveRun(run)
 
-		kind, req, err := pipelineStepRequest(run, step.Key)
+		kind, req, err := m.pipelineStepRequest(run, step.Key)
 		if err != nil {
 			failRun(i, StatusFailed, err.Error())
 			return

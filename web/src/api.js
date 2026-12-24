@@ -96,6 +96,34 @@ export const api = {
     request(`/api/runs/${encodeURIComponent(id)}/annotation/candidate${queryString(params)}`),
   getRunNetwork: (id, params) =>
     request(`/api/runs/${encodeURIComponent(id)}/network${queryString(params)}`),
+  getRunQC: (id) => request(`/api/runs/${encodeURIComponent(id)}/qc`),
+  getWorkflow: (id) => request(`/api/runs/${encodeURIComponent(id)}/workflow`),
+  getWorkflowAudit: (id) => request(`/api/runs/${encodeURIComponent(id)}/audit`),
+  runWorkflowStep: (id, stepKey, payload = {}) =>
+    request(`/api/runs/${encodeURIComponent(id)}/steps/${encodeURIComponent(stepKey)}/run`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  retryWorkflowStep: (id, stepKey, payload = {}) =>
+    request(`/api/runs/${encodeURIComponent(id)}/steps/${encodeURIComponent(stepKey)}/retry`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  approveWorkflowStep: (id, stepKey, payload) =>
+    request(`/api/runs/${encodeURIComponent(id)}/steps/${encodeURIComponent(stepKey)}/approve`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  requestWorkflowRevision: (id, stepKey, payload) =>
+    request(`/api/runs/${encodeURIComponent(id)}/steps/${encodeURIComponent(stepKey)}/request-revision`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  reviseWorkflowStep: (id, payload) =>
+    request(`/api/runs/${encodeURIComponent(id)}/revise`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   listLibraries: () => request('/api/libraries'),
   createLibraryMatch: (runId, payload) =>

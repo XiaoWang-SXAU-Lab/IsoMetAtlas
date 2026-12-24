@@ -429,3 +429,31 @@ func computeQCAssessment(run *Run) (*qcSummary, string, error) {
 	}
 	return summary, path, nil
 }
+
+// GetQCAssessment reads the stored QC assessment artifact for a run. Missing
+// artifacts return available=false (not an error); audit callers can still show
+// that QC has not been generated yet.
+func (m *Manager) GetQCAssessment(runID string) (map[string]any, error) {
+	run, ok := m.store.GetRun(runID)
+	if !ok {
+		return nil, notFoundf("run %q not found", runID)
+	}
+	out := map[string]any{"run_id": runID, "available": false}
+	path := filepath.Join(run.RunDir, "qc", "qc-summary.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			out["reason"] = "QC assessment has not been generated for this run yet"
+			return out, nil
+		}
+		return nil, fmt.Errorf("read QC summary: %w", err)
+	}
+	summary := map[string]any{}
+	if err := json.Unmarshal(data, &summary); err != nil {
+		return nil, fmt.Errorf("parse QC summary: %w", err)
+	}
+	out["available"] = true
+	out["summary"] = summary
+	out["path"] = path
+	return out, nil
+}

@@ -53,11 +53,11 @@ const saveLabel = computed(
         <span class="crumb-sep crumb-step-sep" aria-hidden="true">/</span>
         <span class="crumb-step">{{ step.nav }}</span>
       </div>
-      <span class="mode-chip is-custom" title="Real legacy IsoMetAtlas evidence export — 4-run negative-mode subset; stored outputs, not recomputed in the browser">
+      <span class="mode-chip is-custom" title="Legacy precomputed demo — read-only 4-run reference export; not your live data">
         <span class="mode-dot"></span>
-        Real reference run
+        Legacy demo · read only
       </span>
-      <a class="topbar-live" href="#/backend" title="Open live backend projects and runs">Live projects</a>
+      <a class="topbar-live" href="#/workbench" title="Open the Live Workbench">Live Workbench</a>
     </div>
 
     <div class="topbar-right">

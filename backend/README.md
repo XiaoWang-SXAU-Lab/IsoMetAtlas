@@ -357,7 +357,16 @@ the existing job builders and immutable RunDir artifacts.
   input hash combines prior approved output hashes; revisions create a new
   run directory and rerun steps (design approval inherited only when the
   design lock bytes are identical).
-- Full details/verification: `docs/workflow-gated-20261224.md`.
+- `GET /api/runs/{id}/qc` returns the stored `qc/qc-summary.json` for a run
+  (`available:false` + reason if not generated; 404 unknown run).
+- Network relation tables are resolved independently of cwd: `--configs-dir`
+  / `ISOMETATLAS_CONFIGS_DIR` overrides; otherwise API searches cwd and the
+  executable's parent directories for `configs/relations/adducts-negative.csv`.
+  `deploy/Dockerfile` copies `configs/` to `/app/configs`.
+- `/api/libraries` catalog entries include `spectra_count` and
+  `compounds_count` data-row counts so clients can skip header-only spectra.
+- Full details/verification: `docs/workflow-gated-20261224.md` and
+  `docs/live-workbench-20261224.md`.
 
 ## Live annotation and network step views
 
@@ -455,7 +464,8 @@ that has already exited is ignored.
   curation review queue with auditable TSV library export, TDC q-value
   calibration, RT-model annotation, versioned multi-run library releases,
   and live annotation/network step views (MS2 mirrors + component graph),
-  plus the P0.1 gated workflow backend (P0.2 Workbench UI pending).
+  plus the P0.1 gated workflow backend and P0.2 unified Live Workbench UI
+  (`#/workbench`). Release packaging must exclude demo/legacy data (TODO).
 - Still later: authentication/multi-tenancy, live QC/pairing step views,
   independently benchmarked FDR/RT models, bulk review UX, and desktop
   installers.

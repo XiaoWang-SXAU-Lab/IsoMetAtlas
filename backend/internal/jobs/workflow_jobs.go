@@ -450,20 +450,20 @@ func workflowMirrorRequest(run *Run, params map[string]any, pol string) (map[str
 	return req, nil
 }
 
-func workflowNetworkRequest(run *Run, params map[string]any, pol string) (map[string]any, error) {
+func (m *Manager) workflowNetworkRequest(run *Run, params map[string]any, pol string) (map[string]any, error) {
 	network, err := paramsMap(params, "network")
 	if err != nil {
 		return nil, err
 	}
-	adducts := "configs/relations/adducts-negative.csv"
+	adductsRel := "relations/adducts-negative.csv"
 	if pol == "pos" {
-		adducts = "configs/relations/adducts-positive.csv"
+		adductsRel = "relations/adducts-positive.csv"
 	}
 	req := map[string]any{
 		"consensus": filepath.Join(run.RunDir, "consensus", pol+".tsv"),
 		"out_dir":   filepath.Join(run.RunDir, "network", pol),
-		"adducts":   adducts,
-		"losses":    "configs/relations/neutral-losses.csv",
+		"adducts":   m.configPath(adductsRel),
+		"losses":    m.configPath("relations/neutral-losses.csv"),
 	}
 	if network != nil {
 		req = mergeStepParams(req, network)
@@ -547,7 +547,7 @@ func (m *Manager) validateWorkflowStep(run *Run, stepKey string, params map[stri
 			return err
 		}
 		for _, pol := range polarities {
-			req, err := workflowNetworkRequest(&target, params, pol)
+			req, err := m.workflowNetworkRequest(&target, params, pol)
 			if err != nil {
 				return invalidf("%s", err.Error())
 			}
@@ -701,7 +701,7 @@ func (m *Manager) executeWorkflowStepAsync(runID, stepKey string, attempt int, a
 				return
 			}
 			for _, pol := range polarities {
-				req, err := workflowNetworkRequest(run, params, pol)
+				req, err := m.workflowNetworkRequest(run, params, pol)
 				if err == nil {
 					err = runChild("feature_network", req)
 				}

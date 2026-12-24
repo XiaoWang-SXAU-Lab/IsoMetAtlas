@@ -206,9 +206,15 @@ Acceptance criteria:
       approve/request-revision/revise, hashes, stale supersession, QC
       assessment, real native smoke + restart recovery; `docs/workflow-gated-20261224.md`);
       keep legacy auto-run API unchanged;
-- [ ] Live Workbench UI (P0.2): unified `#/workbench` shell, Sidebar/Main/
-      Step Navigator, per-step audit controls, legacy demo demotion, reuse
-      existing live components; Feature Evidence Explorer (P1) afterwards;
+- [x] Live Workbench UI (P0.2, 2026-12-24): unified `#/workbench` shell
+      (Sidebar/Main/7-step navigator), project/sample design step with upload/
+      register/reference, gated run/retry/stop/revision controls, human review
+      bar, per-step parameter forms, audit trace, QC step view, reuse of live
+      results/evidence/network/annotation/review/release components; legacy
+      `#/step/:id` marked demo/read-only, `#/backend` aliases redirect;
+      `docs/live-workbench-20261224.md`. **Remaining for release:** enforce
+      exclusion of demo/legacy data from release build/package; Feature
+      Evidence Explorer (P1) next;
 - [x] live feature-network and annotation step views with ECharts
       (2026-12-24: `GET /api/runs/{id}/annotation`,
       `GET /api/runs/{id}/annotation/candidate` with real mzML MS2 mirror

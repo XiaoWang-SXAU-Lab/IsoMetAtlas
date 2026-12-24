@@ -6,6 +6,22 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
 
 ### Added
 
+- **Unified Live Workbench UI (P0.2)** (2026-12-24): new `#/workbench` shell
+  (`LiveWorkbench.vue`) with project/sample setup (`WorkbenchDesignStep.vue`),
+  seven-step navigator, per-step parameter sidebar, gated run/retry/stop/
+  revision controls, human review bar (approve/request revision with note),
+  audit trace, and step views reusing `LiveRunResults`, `LiveEvidenceBrowser`,
+  `LiveNetworkView`, `LiveAnnotationView`, `LiveLibraryReview`,
+  `LiveLibraryRelease`, plus new `WorkbenchQcStep.vue` backed by
+  `GET /api/runs/{id}/qc`. Legacy `#/step/:id` is marked
+  `Legacy demo · read only`; `#/backend` aliases redirect to `#/workbench`.
+  Backend fixes: absolute relation-config discovery (`--configs-dir` /
+  `ISOMETATLAS_CONFIGS_DIR`, fixes network jobs under arbitrary API cwd),
+  `deploy/Dockerfile` copies `configs/`, `/api/libraries` exposes
+  `spectra_count`/`compounds_count`, `LiveEvidenceBrowser` refreshes inventory
+  on gated job updates. Verified by full real 7-step UI QA (62,287 consensus
+  features; 0 desktop/mobile console errors; 390 px no overflow); run cleaned.
+  Details: `docs/live-workbench-20261224.md`.
 - **Gated workflow backend (P0.1)** (2026-12-24): new
   `workflow_runs/workflow_steps/workflow_events` persistence and
   `createGatedRun` via `POST /api/projects/{id}/runs` with

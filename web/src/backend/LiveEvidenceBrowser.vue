@@ -271,7 +271,10 @@ watch(
   () => [runStatus.value, jobSignature.value],
   () => {
     if (!props.run?.id) return
-    if (['succeeded', 'failed', 'cancelled'].includes(runStatus.value)) loadInventory()
+    // Gated runs keep status "awaiting_review" while individual steps finish, so
+    // reload the table inventory whenever the job list changes (not only when
+    // the whole legacy run reaches a terminal status).
+    loadInventory()
   },
 )
 

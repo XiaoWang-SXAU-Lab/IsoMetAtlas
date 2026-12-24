@@ -1,5 +1,94 @@
 # 开发交接 · 2026-12-02
 
+## 2026-12-24 P0.2 Live Workbench UI（统一 `#/workbench`）
+
+- 范围：按修订路线完成 P0.2 前端主线：统一 Live Workbench（Sidebar + Main +
+  Step Navigator + 审核门），把现有 live 组件接入 7 步；旧 `#/step/:id`
+  降级为明确标注的只读 legacy demo；`#/backend`/`#/live`/`#/projects` 兼容
+  重定向到 `#/workbench`。下一步 P1 Feature Evidence/QC depth。
+- 新前端文件：
+  - `web/src/workbench/LiveWorkbench.vue`：项目选择/新建、gated run 选择/新建、
+    API 健康检查、7 步导航、步骤参数侧栏（features/association/isotope+mirror/
+    network/annotation library+RT model+polarity）、运行/重试/停止/新 revision、
+    审核栏（note + Approve & continue / Request revision）、状态/锁定/stale/
+    failed/approved 提示、audit trace、轮询（步骤 running 时 1s）。
+  - `web/src/workbench/WorkbenchDesignStep.vue`：样本上传/本地路径注册/删除/
+    参考样本设置、样本表、gated analysis 列表、design lock 显示。
+  - `web/src/workbench/WorkbenchQcStep.vue`：`GET /api/runs/{id}/qc` QC 卡 +
+    样本表 + 检测率 ECharts bar + QC replicate / blank 指标 + limits。
+  - `web/src/App.vue`：路由 `#/workbench` 主入口（`live`）、`#/step/*` 为
+    `demo` 并加 Legacy precomputed demo banner；`HomeView.vue` 主 CTA 指向
+    `#/workbench`，旧 demo 作为次级链接；`AppTopbar.vue` 旧工作台徽标明
+    `Legacy demo · read only`，Live Workbench 链接指向 `#/workbench`。
+- 工作台复用现有组件：Step2/4/5 `LiveRunResults.vue`，Step4
+  `LiveEvidenceBrowser.vue`，Step6 `LiveNetworkView.vue`，Step7
+  `LiveAnnotationView.vue` + `LiveLibraryReview.vue` + `LiveLibraryRelease.vue`；
+  组件按 run/revision/attempt/state 设 key，在 gated 步骤完成时重新挂载取新产物。
+- 后端改动（随本轮）：
+  - `GET /api/runs/{id}/qc`（`qc_assessment.go` `GetQCAssessment` +
+    `step_views_api.go`）：读 `qc/qc-summary.json`；未生成返回 200
+    `available:false+reason`，未知 run 404；`workflow_api_test.go` 覆盖。
+  - **修复 network 相对配置路径依赖 cwd**：`Config.ConfigsDir` + `--configs-dir`/
+    `ISOMETATLAS_CONFIGS_DIR`；未显式指定时 `discoverConfigsDir` 从 cwd 和可执行
+    文件父目录向上找 `configs/relations/adducts-negative.csv`；gated 与 legacy
+    auto-run 的 feature-network 请求都使用解析后的绝对路径；
+    `deploy/Dockerfile` 增加 `COPY configs /app/configs`；新测试
+    `configs_dir_test.go`。真实 QA 发现并修复：API 从 `web/` cwd 启动时
+    network 曾报 `opening adduct table configs/relations/... No such file`。
+  - `/api/libraries` 新增 `spectra_count`/`compounds_count`（`library_review.go`）；
+    筛选掉只有 header 的 spectra（`kegg-gmx-ms1-tidymass`），Workbench Step7
+    默认选择有数据的 `mona-tidymass`。
+  - `LiveEvidenceBrowser.vue` 修正：gated run 状态保持 `awaiting_review`，
+    表清单现在在任何 jobs 列表变化时重载（不再只等 legacy run 终态）。
+  - `selectRun` 恢复时聚焦 `workflow.current_step`（review_required/最后一步），
+    不再每次强制回到 Design；QC blank 缺失字段按 0 显示。
+- 真实浏览器 QA（Playwright/Chrome，native OpenMS 3.6.0 + MoNA 缓存库，demo 项目
+  4 个真实 negative 样本）：创建 gated run `run-20261224-095607-597`，逐步 UI
+  run/approve 全 7 步通过：features 4/4、62,287 consensus；QC replicate 明确
+  not computable / blank 0.0%；association assignment 100 行/页 + parquet
+  50 行/页；isotope 13,255 clean of 19,239、mirror 46 supported/136 ambiguous；
+  network 35,130 edges/63 components/12,341 recurrent/46,416 recurrent features；
+  annotation 454 supported/127 weak/252 rejected、1,186 pairs、TDC 292 target/23
+  decoy、15,884 compound candidates/10,015 features、candidate 表 50 行/页；
+  最终 succeeded、7 步 Approved、`All seven steps approved`；桌面 0 console/page
+  error；390px `docScrollWidth=docClientWidth=390` 单列且 0 error；`#/backend`
+  规范化到 `#/workbench`；legacy banner 正常。QA 后已删除该 run 及 jobs/logs/
+  workflow 行（demo 当前 0 gated runs / 0 reviews / 0 releases）。
+  截图：`~/Library/Caches/IsoMetAtlas-build/macos-arm64/qa-tools/shots-redesign/
+  workbench-*.png`；脚本 `qa-tools/workbench-flow.mjs`、`workbench-finish.mjs`；
+  QA 证据输出在 `qa-tools/workbench-flow.out`。
+- 验证：`go test ./...`（新增 QC/configs 测试）、`go vet ./...`、web 22 tests +
+  Vite build 通过；真实 UI 全流程 QA 通过。
+- 文档：新增 `docs/live-workbench-20261224.md`；更新 roadmap/NEWS/web README/
+  backend README。
+- 运行状态：build root 为 `~/Library/Caches/IsoMetAtlas-build/macos-arm64`；
+  最新 API binary 在 `127.0.0.1:8080`（cwd 可为 `web/`，configs 自动发现；
+  `--openms-root ~/Library/Caches/IsoMetAtlas/openms-3.6.0 --library-dir
+  ~/Library/Caches/IsoMetAtlas/libraries`）；Vite preview `127.0.0.1:4173`。
+  启动命令（API）：
+  `cd <repo>/web && nohup <buildroot>/bin/isometatlas-api --addr 127.0.0.1:8080
+  --data-dir <buildroot>/api-data --openms-root ~/Library/Caches/IsoMetAtlas/openms-3.6.0
+  --library-dir ~/Library/Caches/IsoMetAtlas/libraries --engine-bin
+  <buildroot>/bin/imat-engine --web-dir <buildroot>/web-dist > <buildroot>/api-live.log 2>&1 &`。
+- 已知限制 / 待办（下一步优先级）：
+  1. **Demo 发行隔离**（用户明确要求）：demo/legacy fixture 仅 dev/test/演示用，
+     发行版不得包含 Demo 数据、legacy workbench、测试 run。当前仅 UI 标注 +
+     非主入口；尚未在打包/Vite release 构建中强制排除（建议 release mode alias/
+     独立 entry + 构建后检查 dist 无 legacy 数据；打包时默认空库、不 seed demo）。
+  2. P1 Feature Evidence / QC depth：Feature Explorer（逐 feature 联合 consensus +
+     pairing + assignment + network + annotation 证据，搜索/过滤/分页）、更深的
+     QC/pairing 逐步视图、过滤预设参数化（当前 QC 只评估不删 feature）。
+  3. P2：确定性 audit/review pack 导出、AI 摘要占位（仅在有确定性证据后）、
+     桌面打包（macOS dmg + OpenMS bundle 许可/NOTICE）、PostgreSQL 部署 compose
+     实际 build/up 验证（之前网络受限未构建）、auth/多租户、项目/run 删除 UI。
+  4. P3：pathway/perf。
+  5. 本机 Synology `.git/index` 再次 stale；本轮用 `GOFLAGS=-buildvcs=false`
+     完成构建与提交，后续如 git 报 Stale NFS handle，可从 `.git/index N` 恢复
+     或重新 `git read-tree HEAD`。
+  6. 工作台参数表单覆盖常用参数；未暴露的高级参数仍可通过 API revision 传入。
+     Step7 LiveLibraryRelease 已嵌入，但本轮 QA 仅验证空 releases 状态/渲染，
+     新建 release 的交互建议在 P1 复核。
+
 ## 2026-12-24 P0.1 Gated workflow 后端（分步执行 + 审核门 + QC + 版本追溯）
 
 - 范围：按修订路线先完成 P0.1 后端；P0.2 Live Workbench UI 尚未开始，现有

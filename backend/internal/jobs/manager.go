@@ -20,6 +20,7 @@ type Config struct {
 	DockerBin         string
 	OpenMSRoot        string
 	LibraryDir        string
+	ConfigsDir        string
 	MaxConcurrentJobs int
 	MaxUploadBytes    int64
 }
@@ -49,6 +50,7 @@ func NewManager(cfg Config) (*Manager, error) {
 	if cfg.MaxUploadBytes <= 0 {
 		cfg.MaxUploadBytes = 2 << 30
 	}
+	cfg.ConfigsDir = discoverConfigsDir(cfg.ConfigsDir)
 	var store *Store
 	var err error
 	if strings.TrimSpace(cfg.DatabaseURL) != "" {

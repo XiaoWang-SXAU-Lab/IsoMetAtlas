@@ -58,3 +58,12 @@ func (s *Server) runNetwork(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, data)
 }
+
+func (s *Server) runQC(w http.ResponseWriter, r *http.Request) {
+	data, err := s.manager.GetQCAssessment(r.PathValue("id"))
+	if err != nil {
+		writeMappedError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, data)
+}

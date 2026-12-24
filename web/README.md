@@ -1,14 +1,36 @@
-# IsoMetAtlas web — real reference workbench (v1)
+# IsoMetAtlas web — Live Workbench + legacy demo
 
-Status: **front-end v1, real-data reference view**. The legacy job dashboard
-has been replaced by a homepage plus a step-by-step scientific workbench. The
-default workspace is a read-only view of a **real legacy IsoMetAtlas evidence
-export**; no synthetic result values are used in the current app.
+Status: **front-end v1 with unified Live Workbench (P0.2)**. The primary live
+UI is `#/workbench` (`web/src/workbench/LiveWorkbench.vue`), wired to the real Go
+API: project creation, mzML upload/path registration, sample roles/reference,
+gated seven-step analysis with human approvals, QC, evidence browsers,
+annotation/curation and library releases. New gated analyses start empty and
+only compute after design approval. See `docs/live-workbench-20261224.md`.
 
-## Homepage (`#/`)
+`#/step/:id` remains a **read-only precomputed legacy demo** built from a real
+IsoMetAtlas evidence export and is labeled `Legacy demo · read only` in the UI.
+It is intended for development/testing/demo only and **must not be included in
+release editions**; release packaging exclusion is still a TODO. `#/backend`,
+`#/live`, `#/projects` redirect to `#/workbench`.
 
-`web/src/home/HomeView.vue` is the new entry point. It is an editorial landing
-page built from the same real evidence as the workbench:
+## Live Workbench routes
+
+- `#/workbench` — unified live workbench (aliases redirect here).
+- Sidebar: project selector/new project, gated run selector/new gated analysis,
+  current step state, step params, run/retry/stop/revision, reviewer/actor.
+- Main: 7-step navigator + step content:
+  design (`WorkbenchDesignStep.vue`), features (reused `LiveRunResults.vue`),
+  QC (`WorkbenchQcStep.vue`), association (`LiveRunResults` +
+  `LiveEvidenceBrowser`), isotope/mirror (`LiveRunResults`), network
+  (`LiveNetworkView`), annotation/release (`LiveAnnotationView`,
+  `LiveLibraryReview`, `LiveLibraryRelease`). Review bar approves/requests
+  revision with required note; approved steps unlock the next.
+- `#/` — homepage; primary CTAs open Live Workbench, legacy demo is secondary.
+
+## Homepage legacy demo (`#/`)
+
+`web/src/home/HomeView.vue` is the landing page built from the same legacy real
+evidence:
 
 - Asymmetric hero with an actual P01092 daidzin evidence object — real light /
   heavy m/z, real library score, label p, mirror match and an inline EIC
@@ -24,11 +46,10 @@ page built from the same real evidence as the workbench:
 - A "Reading boundaries" section (4 of 29 runs, single QC, putative
   annotations, ClassyFire not run) and a closing CTA.
 
-Navigation: root `/` opens the homepage; deep links such as
-`/#/step/network` still open the workbench directly. The topbar home icon and
-the mobile brand link return to `#/`. “Open workbench” resumes the current
-workspace step (persisted in `localStorage`), so a reviewer mid-project returns
-where they left off.
+Navigation: `/#/workbench` opens the live app; legacy deep links such as
+`/#/step/network` open the read-only demo (banner shown). Live Workbench
+remembers the selected project/run in `localStorage` and focuses the run's
+current/review-required step on reload.
 
 ## What the app shows
 

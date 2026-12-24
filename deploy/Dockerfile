@@ -30,6 +30,7 @@ WORKDIR /app
 COPY --from=api-build /out/isometatlas-api /app/bin/isometatlas-api
 COPY --from=engine-build /engine/target/release/imat-engine /app/bin/imat-engine
 COPY --from=web-build /web/dist /app/web-dist
+COPY configs /app/configs
 COPY deploy/entrypoint.sh /app/entrypoint.sh
 RUN chmod +x /app/entrypoint.sh /app/bin/imat-engine \
     && mkdir -p /data
