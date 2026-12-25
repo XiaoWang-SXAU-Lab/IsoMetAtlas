@@ -1,5 +1,91 @@
 # 开发交接 · 2026-12-02
 
+## 2026-12-25 字体 A + 实时进度条 + 每步图表补齐
+
+- 用户确认三点：选字体 A（Inter + JetBrains Mono）；运行时要有进度条动画
+  并实时显示阶段文字；各步骤结果图表要与旧 workbench 对应步骤的图表丰富度
+  一致。
+- 字体 A：
+  - `web/package.json`/`package-lock` 换为 `@fontsource-variable/inter`、
+    `@fontsource-variable/jetbrains-mono`（移除 Fira 依赖）；`main.js`/
+    `main.release.js` 导入变量字体；`styles/tokens.css`、`charts/theme.js`
+    及各组件 scoped ECharts fontFamily 全切 Inter Variable / JetBrains Mono
+    Variable；`design-system/isometatlas/MASTER.md` 同步。
+  - `font-preview.html` 静态预览保留；`web/build.sh` 会重写 `web-dist`，已重新
+    复制 `font-preview` 目录和页面回 `web-dist`（预览 URL 仍 200）。
+- 实时进度条：
+  - 后端新 `backend/internal/jobs/progress.go`：`WorkflowStepView.Progress`
+    (`percent/indeterminate/stage/label/detail/completed_units/total_units/
+    active_job_id/active_job_kind/elapsed_seconds/updated_at`) 在 step state
+    running 时动态生成，不改产物/DB。
+    * features：统计 `features/<pol>/features/<normalized>.featureXML` 已完成
+      / 全部 manifest 样本（0–55%），detail `x / N samples finished ·
+      running/next: ...`；consensus 阶段按 `consensus/<pol>.tsv` 写入数
+      （56–92%），所有 child 完成后 finalizing 98%；
+    * association：统计 `associate/assignments/**` 去重后的 assignment 输出
+      文件数/样本数；
+    * isotope_mirror：2×active polarities child；isotope_pairing / ms2_mirror
+      阶段与 polarity（从 child out_dir）百分比推进；
+    * network/annotation：按 polarity child job；QC：indeterminate。
+  - 前端新 `web/src/workbench/WorkbenchProgress.vue`：步骤运行中显示在 step
+    header 上方（即使切到其他步骤仍可见），有 spinner、stage pill、label、
+    %/实时计时、条纹动画填充（transition 650ms；indeterminate 滑块）、
+    detail（完成/总数、active job kind）；`prefers-reduced-motion` 兼容。
+    `LiveWorkbench.vue` running 时轮询 500ms（原 1s）。
+  - 测试 `progress_test.go`：特征文件计数/consensus/最终化、association 输出、
+    isotope→mirror、QC indeterminate。真实 QA 捕获 0/29→2/29→3/29 samples，
+    percent 2%→6%→7%，截图 `progress-features-1440.png`。
+- 每步图表补齐（chart counts on real QA gated run）：
+  - 新 `backend/internal/jobs/feature_overview.go` + `GET /api/runs/{id}/
+    feature-overview?polarity=`（consensus 解析；RT×m/z 24×18 heatmap 网格、
+    per-sample detected/median/summed intensity、detection completeness、
+    limitations）→ `LiveFeatureOverview.vue` 3 charts + 4 cards。
+  - `qc_assessment.go` summary 新增 `correlation_matrix`（全部样本 log1p
+    Pearson）、`detection_completeness`、`blank_ratio_histogram`；新
+    `qc_extra.go` 在 `GetQCAssessment` 对旧 summary 缺失字段按 consensus
+    现算补齐（不改文件/hash）；`WorkbenchQcStep.vue` 增加相关矩阵 heatmap、
+    completeness 柱图、blank ratio 柱图（每极性共 4 charts）。
+  - 新 `LiveAssociationOverview.vue`（2 charts: 按样本 MS2 outcome 堆叠
+    unique/shared/ambiguous/no_feature/no_precursor + assignment rate by role）
+    挂 Step4（+共享 LiveRunResults = 4 charts）。
+  - 新 `LivePairingCharts.vue`（evidence-class doughnut、pair status bar、
+    mirror outcome bar）挂 Step5（+共享 LiveRunResults = 7 charts）。
+  - `LiveNetworkView.vue` 新增 `Edge status mix` chart（STEP6 3 network chart
+    + graph canvas）。
+  - `LivePathwayPanel.vue` 新增 enrichment bubble（fold log 轴 vs −log10FDR，
+    size=hits，orange significant）与 foreground KEGG compound pathway
+    coverage bar（pathway 共 3 charts）。
+  - `WorkbenchDesignStep.vue` 新增 Sample design（role×polarity 堆叠）与
+    Batch & injection sequence（有 injection order 用顺序条，否则文件大小
+    按 role；修复 script 中 props.samples 引用）2 charts。
+  - 共享 `LiveRunResults` 原有图表在后续步骤继续可见；总计评测：
+    Step1 2、Step2 4、Step3 4、Step4 4、Step5 7、Step6 4（含 graph）、
+    Step7 3 annotation + 3 pathway（accepted curation 后）。
+  - 仍仅 legacy fixture 有的历史图（调参 pilot bars、stored mock EIC/A-B MS1
+    traces、label probability scatter、KEGG functional category/Sankey、
+    ClassyFire）未伪造；live 图表均为真实存储产物。
+- 验证：
+  - `go test ./...`、`go vet ./...` 通过；`bash web/build.sh` 30 tests pass +
+    dev/release builds + isolation scan OK。
+  - Playwright 1440×1000 真 gated QA run（29-sample demo，native OpenMS）逐
+    步 run/approve：进度条实时更新；Step chart counts 如上全部 render；0
+    console/page errors（修复 DesignStep props.samples bug 后 design 2 charts）；390
+    `scrollWidth=clientWidth=390`、charts 渲染、0 error。截图
+    `qa-tools/shots-redesign/{new-font-design-1440,progress-features-1440,
+    charts-features-1440,charts-qc-1440,charts-association-1440,
+    charts-pairing-1440,charts-network-1440,charts-annotation-pathway-1440,
+    charts-mobile-390}.png`；脚本 `qa-tools/charts-progress-font-ui.mjs`。
+  - QA 自己创建的 gated run 已 DELETE；**未删除**之前已存在的 gated run
+    `run-20261225-025952-fb7`（已到 ms2_association review_required）和
+    demo 项目当前 29 个样本（可能是用户测试数据）；QA 后 reviews 0。
+  - API 最新 binary 已重启在 0.0.0.0:8080，token 不变（build root
+    `api-live.token`）；旧 run 的 QC summary 通过 `qc_extra.go` 读取时
+    也会补出新图表数据，旧 run 无需重算。
+- 文档：新增 `docs/workbench-progress-charts-font-20261225.md`；更新
+  NEWS/roadmap/backend+web README/design master。
+- 注意：`font-preview.html` 在 build root `font-preview/` + `web-dist/` 是未
+  跟踪构建产物；变更字体依赖后已更新 package-lock 并 `npm ci` 通过。
+
 ## 2026-12-25 批量 mzML 上传 + Sample Information Wizard + 字体预览
 
 - 用户反馈三项：① Live Workbench 标题字体不好看，需要几个预览方案供选择；

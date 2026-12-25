@@ -10,6 +10,8 @@ import {
   PhX,
 } from '@phosphor-icons/vue'
 import { api } from '../api'
+import ChartCard from '../components/charts/ChartCard.vue'
+import { baseGrid, categoryAxis, chartTheme, tooltip, valueAxis } from '../charts/theme'
 import SampleInfoWizard from './SampleInfoWizard.vue'
 import {
   inferPolarityFromFilename,
@@ -64,6 +66,72 @@ const customColumns = computed(() => {
   }
   return cols
 })
+const designRoleOption = computed(() => {
+  if (!props.samples.length) return null
+  const roles = []
+  const counts = { neg: {}, pos: {} }
+  for (const sample of props.samples) {
+    const role = String(sample.role || 'unknown')
+    if (!roles.includes(role)) roles.push(role)
+    counts[sample.polarity === 'pos' ? 'pos' : 'neg'][role] = (counts[sample.polarity === 'pos' ? 'pos' : 'neg'][role] || 0) + 1
+  }
+  return {
+    animationDuration: 400,
+    grid: baseGrid({ top: 30, bottom: 30, left: 44, right: 16 }),
+    legend: { top: 0, right: 0, itemWidth: 9, itemHeight: 9, textStyle: { color: chartTheme.inkSoft, fontSize: 9 } },
+    tooltip: tooltip({ trigger: 'axis', axisPointer: { type: 'shadow' } }),
+    xAxis: categoryAxis({ data: roles }),
+    yAxis: valueAxis({ name: 'samples', nameTextStyle: { color: chartTheme.muted, fontSize: 9 }, minInterval: 1 }),
+    series: [
+      { name: 'neg', type: 'bar', stack: 'samples', barMaxWidth: 30, itemStyle: { color: chartTheme.teal }, data: roles.map((role) => counts.neg[role] || 0), label: { show: true, position: 'inside', color: '#fff', fontSize: 8.5, formatter: (params) => params.value || '' } },
+      { name: 'pos', type: 'bar', stack: 'samples', barMaxWidth: 30, itemStyle: { color: chartTheme.orange }, data: roles.map((role) => counts.pos[role] || 0), label: { show: true, position: 'inside', color: '#fff', fontSize: 8.5, formatter: (params) => params.value || '' } },
+    ],
+  }
+})
+
+const designSequenceOption = computed(() => {
+  if (!props.samples.length) return null
+  const withOrder = props.samples.filter((sample) => Number(sample.injection_order) > 0)
+  if (withOrder.length) {
+    const ordered = [...withOrder].sort((a, b) => Number(a.injection_order) - Number(b.injection_order))
+    const batches = [...new Set(ordered.map((sample) => sample.batch || 'Unassigned'))]
+    const palette = [chartTheme.teal, chartTheme.orange, chartTheme.sky, chartTheme.violet, chartTheme.green, chartTheme.golden]
+    const colorMap = Object.fromEntries(batches.map((batch, index) => [batch, palette[index % palette.length]]))
+    return {
+      animationDuration: 400,
+      grid: baseGrid({ top: 10, bottom: 28, left: 132, right: 50 }),
+      tooltip: tooltip({
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        formatter: (params) => {
+          const row = ordered[params?.[0]?.dataIndex]
+          return row ? `${row.sample_id} · injection #${row.injection_order}<br/>batch ${row.batch || 'unassigned'} · ${row.role}/${row.polarity}` : ''
+        },
+      }),
+      xAxis: valueAxis({ name: 'injection order', nameTextStyle: { color: chartTheme.muted, fontSize: 9 }, minInterval: 1 }),
+      yAxis: categoryAxis({ data: ordered.map((sample) => sample.sample_id), inverse: true, axisLabel: { color: chartTheme.inkSoft, fontSize: 9, width: 122, overflow: 'truncate' } }),
+      series: [{
+        name: 'Injection order',
+        type: 'bar',
+        barMaxWidth: 16,
+        data: ordered.map((sample) => ({ value: Number(sample.injection_order), itemStyle: { color: colorMap[sample.batch || 'Unassigned'], borderRadius: [0, 3, 3, 0] } })),
+        label: { show: true, position: 'right', color: chartTheme.muted, fontSize: 8.5, formatter: (params) => `#${params.value}` },
+      }],
+    }
+  }
+  const palette = [chartTheme.teal, chartTheme.orange, chartTheme.sky, chartTheme.violet, chartTheme.green, chartTheme.golden]
+  const rows = [...props.samples].map((sample) => ({ id: sample.sample_id, mb: Number(sample.bytes || 0) / (1024 * 1024), role: sample.role })).sort((a, b) => b.mb - a.mb)
+  const roleColor = (role) => ({ qc: chartTheme.teal, blank: chartTheme.slate, label: chartTheme.orange, mock: chartTheme.sky })[role] || chartTheme.violet
+  return {
+    animationDuration: 400,
+    grid: baseGrid({ top: 10, bottom: 28, left: 132, right: 56 }),
+    tooltip: tooltip({ trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: (params) => `${rows[params?.[0]?.dataIndex]?.id}<br/>${rows[params?.[0]?.dataIndex]?.mb.toFixed(2)} MB · role ${rows[params?.[0]?.dataIndex]?.role}` }),
+    xAxis: valueAxis({ name: 'file size (MB)', nameTextStyle: { color: chartTheme.muted, fontSize: 9 } }),
+    yAxis: categoryAxis({ data: rows.map((row) => row.id), inverse: true, axisLabel: { color: chartTheme.inkSoft, fontSize: 9, width: 122, overflow: 'truncate' } }),
+    series: [{ name: 'File size', type: 'bar', barMaxWidth: 16, data: rows.map((row, index) => ({ value: Number(row.mb.toFixed(2)), itemStyle: { color: roleColor(row.role) || palette[index % palette.length], borderRadius: [0, 3, 3, 0] } })), label: { show: true, position: 'right', color: chartTheme.muted, fontSize: 8.5, formatter: (params) => `${params.value} MB` } }],
+  }
+})
+
 const pendingBytes = computed(() => pendingFiles.value.reduce((sum, file) => sum + (file.size || 0), 0))
 const uploadStats = computed(() => ({
   total: uploadItems.value.length,
@@ -485,6 +553,26 @@ watch(
           </table>
           <p v-if="!samples.length" class="table-empty">No samples yet. Select multiple mzML files above; after upload the sample-information wizard opens automatically.</p>
         </div>
+        <div v-if="samples.length" class="design-chart-grid">
+          <ChartCard
+            v-if="designRoleOption"
+            title="Sample design"
+            subtitle="Project samples by role and polarity · review before creating a gated analysis."
+            :option="designRoleOption"
+            height="250px"
+            :zoomable="false"
+            chart-aria-label="Sample design role and polarity counts"
+          />
+          <ChartCard
+            v-if="designSequenceOption"
+            title="Batch & injection sequence"
+            subtitle="Injection order and batch when recorded; otherwise sample file size by role as a data-depth indicator."
+            :option="designSequenceOption"
+            height="250px"
+            :zoomable="false"
+            chart-aria-label="Sample injection order or file size chart"
+          />
+        </div>
         <p class="wb-hint">
           Consensus requires at least two non-blank samples per active polarity. Blank samples are excluded from consensus.
           A gated analysis snapshots samples, injection order, batch and custom fields into its immutable design lock when created.
@@ -630,6 +718,7 @@ watch(
 .icon-btn:disabled { opacity: 0.5; cursor: wait; }
 .table-empty { padding: 18px 12px; color: var(--muted); font-size: 11px; text-align: center; }
 .wb-hint { margin-top: 8px; color: var(--faint); font-size: 10px; line-height: 1.5; }
+.design-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; align-items: start; }
 .run-cards { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .run-card { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-muted); text-align: left; cursor: pointer; }
 .run-card:hover { border-color: var(--color-secondary); background: var(--teal-wash, #eff6ff); }
@@ -642,5 +731,6 @@ watch(
 .meta-grid dd { margin: 2px 0 0; color: var(--ink-soft); font-size: 10px; line-height: 1.45; overflow-wrap: anywhere; }
 .meta-grid dd.mono { font-size: 9.5px; }
 @media (max-width: 1000px) { .upload-zone { flex-wrap: wrap; } .upload-actions { width: 100%; } .upload-actions .btn { width: 100%; justify-content: center; } }
+@media (max-width: 900px) { .design-chart-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 620px) { .meta-grid { grid-template-columns: minmax(0, 1fr); } .panel-actions { width: 100%; } .panel-actions .btn { flex: 1 1 auto; justify-content: center; } }
 </style>

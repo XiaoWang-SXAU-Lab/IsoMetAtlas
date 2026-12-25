@@ -22,7 +22,12 @@ normalizes to `#/workbench`).
 - `#/workbench` — unified live workbench (aliases redirect here).
 - Sidebar: project selector/new project, gated run selector/new gated analysis,
   current step state, step params, run/retry/stop/revision, reviewer/actor.
-- Main: 7-step navigator + step content:
+- Main: 7-step navigator + step content; running steps show animated
+  `WorkbenchProgress.vue` progress bar (stage label + per-sample/file counts,
+  500 ms refresh) and charts are restored per step (`LiveFeatureOverview.vue`,
+  QC correlation/completeness/blank charts, `LiveAssociationOverview.vue`,
+  `LivePairingCharts.vue`, network edge status, pathway bubble/coverage).
+  Typeface: Inter Variable + JetBrains Mono Variable.
   design (`WorkbenchDesignStep.vue` + `SampleInfoWizard.vue`: batch multi-file
   upload queue, CSV/TSV sample_info import, bulk/inline metadata editing,
   custom columns, injection order/batch; local-path register removed from UI),

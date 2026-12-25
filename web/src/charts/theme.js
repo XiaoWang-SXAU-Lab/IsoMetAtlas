@@ -48,8 +48,8 @@ export const chartTheme = {
   orangeSoft: 'rgba(217, 119, 6, .12)',
 }
 
-export const fontSans = "'Fira Sans', ui-sans-serif, system-ui, sans-serif"
-export const fontMono = "'Fira Code Variable', 'Fira Code', ui-monospace, monospace"
+export const fontSans = "'Inter Variable', 'Inter', ui-sans-serif, system-ui, sans-serif"
+export const fontMono = "'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace"
 
 export function tooltip(extra = {}) {
   return {

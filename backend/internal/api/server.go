@@ -71,6 +71,7 @@ func New(manager *jobs.Manager, webDir string, options ...Options) http.Handler 
 	mux.HandleFunc("GET /api/runs/{id}/qc/filter-preview", s.runQCFilterPreview)
 	mux.HandleFunc("GET /api/runs/{id}/pairing", s.runPairing)
 	mux.HandleFunc("GET /api/runs/{id}/pathway", s.runPathway)
+	mux.HandleFunc("GET /api/runs/{id}/feature-overview", s.runFeatureOverview)
 	mux.HandleFunc("GET /api/runs/{id}/review-pack", s.downloadReviewPack)
 	mux.HandleFunc("GET /api/runs/{id}/features", s.runFeatures)
 	mux.HandleFunc("GET /api/runs/{id}/features/{index}", s.runFeatureDetail)

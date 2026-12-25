@@ -341,7 +341,7 @@ const histogramOption = computed(() => {
         type: 'bar',
         barMaxWidth: 26,
         itemStyle: { color: chartTheme.teal, borderRadius: [3, 3, 0, 0] },
-        label: { show: true, position: 'top', color: chartTheme.muted, fontSize: 9, fontFamily: "'Fira Code Variable', monospace" },
+        label: { show: true, position: 'top', color: chartTheme.muted, fontSize: 9, fontFamily: "'JetBrains Mono Variable', monospace" },
         data: histogram.counts,
       },
     ],
@@ -515,7 +515,7 @@ const mirrorOption = computed(() => {
       axisLabel: {
         color: chartTheme.muted,
         fontSize: 9,
-        fontFamily: "'Fira Code Variable', monospace",
+        fontFamily: "'JetBrains Mono Variable', monospace",
         interval: (index) => index % labelInterval === 0,
         formatter: (value) => fmtNum(value, 1),
       },
@@ -527,7 +527,7 @@ const mirrorOption = computed(() => {
       axisLabel: {
         color: chartTheme.muted,
         fontSize: 9,
-        fontFamily: "'Fira Code Variable', monospace",
+        fontFamily: "'JetBrains Mono Variable', monospace",
         formatter: (value) => `${Math.abs(Math.round(value))}%`,
       },
     }),

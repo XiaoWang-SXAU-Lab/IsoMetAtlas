@@ -40,10 +40,11 @@
 
 ### Typography
 
-- **Heading Font:** Fira Code
-- **Body Font:** Fira Sans
+- **Heading Font:** Inter Variable (semibold/bold)
+- **Body Font:** Inter Variable
+- **Monospace / Data Font:** JetBrains Mono Variable
 - **Mood:** dashboard, data, analytics, code, technical, precise
-- **Google Fonts:** [Fira Code + Fira Sans](https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=Fira+Sans:wght@300;400;500;600;700&display=swap)
+- **Fontsource:** `@fontsource-variable/inter` + `@fontsource-variable/jetbrains-mono` (local bundles)
 
 **CSS Import:**
 ```css

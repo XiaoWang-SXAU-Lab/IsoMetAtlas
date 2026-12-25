@@ -16,6 +16,9 @@ import WorkbenchDesignStep from './WorkbenchDesignStep.vue'
 import WorkbenchQcStep from './WorkbenchQcStep.vue'
 import { QC_FILTER_PRESETS } from './qcFilterPresets'
 import LiveRunResults from '../backend/LiveRunResults.vue'
+import LiveFeatureOverview from '../backend/LiveFeatureOverview.vue'
+import LiveAssociationOverview from '../backend/LiveAssociationOverview.vue'
+import LivePairingCharts from '../backend/LivePairingCharts.vue'
 import LiveEvidenceBrowser from '../backend/LiveEvidenceBrowser.vue'
 import LiveNetworkView from '../backend/LiveNetworkView.vue'
 import LivePairingView from '../backend/LivePairingView.vue'
@@ -23,6 +26,7 @@ import LiveAnnotationView from '../backend/LiveAnnotationView.vue'
 import FeatureExplorer from '../backend/FeatureExplorer.vue'
 import LiveLibraryReview from '../backend/LiveLibraryReview.vue'
 import LivePathwayPanel from './LivePathwayPanel.vue'
+import WorkbenchProgress from './WorkbenchProgress.vue'
 import LiveLibraryRelease from '../backend/LiveLibraryRelease.vue'
 
 const STEP_META = [
@@ -109,6 +113,7 @@ const libraryOptions = computed(() => libraries.value.filter((entry) => entry.ha
 const rtReleaseOptions = computed(() => rtReleases.value.filter((release) => Number(release.rt_model_entries) > 0))
 
 const focusedStep = computed(() => workflow.value?.steps?.find((step) => step.step_key === focusedStepKey.value) || workflow.value?.steps?.[0] || null)
+const runningStep = computed(() => workflow.value?.steps?.find((step) => step.state === 'running') || null)
 const focusedMeta = computed(() => STEP_META.find((meta) => meta.key === focusedStepKey.value) || STEP_META[0])
 const isRunning = computed(() => Boolean(workflow.value?.steps?.some((step) => step.state === 'running')))
 const isComputeStep = computed(() => focusedStepKey.value !== 'design')
@@ -427,7 +432,7 @@ function schedulePoll() {
     const finished = await refreshWorkflow(true)
     if (finished) await refreshRunArtifacts()
     schedulePoll()
-  }, 1000)
+  }, 500)
 }
 
 async function refreshWorkflow(silent = false) {
@@ -1195,6 +1200,8 @@ watch(actor, (value) => writeStorage('isometatlas.workbench.actor', value))
                 <button v-if="workflow.superseded_by" class="link-btn" type="button" @click="selectRun(workflow.superseded_by)">Open revision</button>
               </div>
 
+              <WorkbenchProgress v-if="runningStep" :key="runningStep.step_key" :step="runningStep" />
+
               <section class="step-header-card">
                 <div>
                   <p class="wb-kicker">Step {{ focusedStep?.position || focusedMeta.number }} of 7</p>
@@ -1239,6 +1246,7 @@ watch(actor, (value) => writeStorage('isometatlas.workbench.actor', value))
                 <template v-else-if="focusedStepKey === 'features_consensus'">
                   <div v-if="workflowRun" class="embedded-view">
                     <LiveRunResults :key="liveKey('features_consensus')" :run="workflowRun" />
+                    <LiveFeatureOverview :key="'fo-' + liveKey('features_consensus')" :run="workflowRun" />
                     <FeatureExplorer :key="liveKey('features_consensus')" :run="workflowRun" />
                   </div>
                   <p v-else class="step-empty-inline">Run data is loading…</p>
@@ -1251,6 +1259,7 @@ watch(actor, (value) => writeStorage('isometatlas.workbench.actor', value))
                 <template v-else-if="focusedStepKey === 'ms2_association'">
                   <div v-if="workflowRun" class="embedded-view">
                     <LiveRunResults :key="liveKey('ms2_association')" :run="workflowRun" />
+                    <LiveAssociationOverview :key="'assoc-' + liveKey('ms2_association')" :run="workflowRun" />
                     <LiveEvidenceBrowser :key="liveKey('ms2_association')" :run="workflowRun" :jobs="runJobs" />
                   </div>
                 </template>
@@ -1258,6 +1267,7 @@ watch(actor, (value) => writeStorage('isometatlas.workbench.actor', value))
                 <template v-else-if="focusedStepKey === 'isotope_mirror'">
                   <div v-if="workflowRun" class="embedded-view">
                     <LiveRunResults :key="liveKey('isotope_mirror')" :run="workflowRun" />
+                    <LivePairingCharts :key="'pair-' + liveKey('isotope_mirror')" :run="workflowRun" />
                     <LivePairingView :key="liveKey('isotope_mirror')" :run="workflowRun" />
                   </div>
                 </template>

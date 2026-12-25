@@ -120,7 +120,7 @@ function filterDropOption(pol, filterSummary) {
       name: 'Features dropped',
       nameTextStyle: { color: chartTheme.muted, fontSize: 9 },
       splitNumber: 3,
-      axisLabel: { color: chartTheme.muted, fontSize: 9, fontFamily: "'Fira Code Variable', monospace" },
+      axisLabel: { color: chartTheme.muted, fontSize: 9, fontFamily: "'JetBrains Mono Variable', monospace" },
     }),
     yAxis: categoryAxis({
       data: labels,
@@ -132,7 +132,7 @@ function filterDropOption(pol, filterSummary) {
         type: 'bar',
         barMaxWidth: 14,
         itemStyle: { color: chartTheme.rose, borderRadius: [0, 3, 3, 0] },
-        label: { show: true, position: 'right', color: chartTheme.muted, fontSize: 9, fontFamily: "'Fira Code Variable', monospace" },
+        label: { show: true, position: 'right', color: chartTheme.muted, fontSize: 9, fontFamily: "'JetBrains Mono Variable', monospace" },
         data: values,
       },
     ],
@@ -200,6 +200,153 @@ function sampleColor(role) {
   if (role === 'label') return chartTheme.orange
   if (role === 'mock') return chartTheme.sky
   return chartTheme.violet
+}
+
+function correlationOption(polSummary) {
+  const matrix = polSummary?.correlation_matrix
+  const samples = matrix?.samples || []
+  if (samples.length < 2 || !Array.isArray(matrix.values)) return null
+  const values = []
+  for (let i = 0; i < samples.length; i++) {
+    for (let j = 0; j < samples.length; j++) {
+      values.push([j, i, Number(matrix.values[i]?.[j] ?? 0)])
+    }
+  }
+  return {
+    animationDuration: 400,
+    grid: { left: 84, right: 16, top: 10, bottom: 78 },
+    tooltip: tooltip({
+      trigger: 'item',
+      formatter: (params) => {
+        const [x, y, value] = params.value || []
+        const a = samples[y]
+        const b = samples[x]
+        return `${a?.sample_id} (${a?.role}) × ${b?.sample_id} (${b?.role})<br/>Pearson r (log1p): ${Number(value).toFixed(3)}`
+      },
+    }),
+    xAxis: categoryAxis({
+      type: 'category',
+      data: samples.map((sample) => sample.sample_id),
+      axisLabel: { color: chartTheme.inkSoft, fontSize: 9, rotate: 28, interval: 0, width: 70, overflow: 'truncate' },
+      splitArea: { show: false },
+    }),
+    yAxis: categoryAxis({
+      type: 'category',
+      data: samples.map((sample) => `${sample.sample_id} · ${sample.role}`),
+      inverse: true,
+      axisLabel: { color: chartTheme.inkSoft, fontSize: 9, width: 76, overflow: 'truncate' },
+      splitArea: { show: false },
+    }),
+    visualMap: {
+      min: -1,
+      max: 1,
+      calculable: false,
+      orient: 'horizontal',
+      left: 'center',
+      bottom: 4,
+      itemWidth: 10,
+      itemHeight: 90,
+      text: ['+1', '−1'],
+      textStyle: { color: chartTheme.muted, fontSize: 8.5 },
+      inRange: { color: ['#e11d48', '#f8fafc', '#2563eb'] },
+    },
+    series: [
+      {
+        name: 'Pearson r',
+        type: 'heatmap',
+        data: values,
+        label: {
+          show: true,
+          color: chartTheme.ink,
+          fontSize: 8.5,
+          formatter: (params) => Number(params.value?.[2] ?? 0).toFixed(2),
+        },
+        emphasis: { itemStyle: { borderColor: '#0f1b33', borderWidth: 1 } },
+      },
+    ],
+  }
+}
+
+function completenessOption(polSummary) {
+  const rows = polSummary?.detection_completeness || []
+  const sampleCount = (polSummary?.samples || []).length
+  if (!rows.length || !sampleCount) return null
+  return {
+    animationDuration: 400,
+    grid: baseGrid({ top: 14, bottom: 32, left: 56, right: 20 }),
+    tooltip: tooltip({
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: (params) => {
+        const row = rows[params?.[0]?.dataIndex]
+        return row ? `Detected in ${row.detected_samples} / ${sampleCount} samples<br/>features: ${fmtInt(row.features)}` : ''
+      },
+    }),
+    xAxis: categoryAxis({
+      name: 'samples detected',
+      nameLocation: 'middle',
+      nameGap: 21,
+      nameTextStyle: { color: chartTheme.muted, fontSize: 9 },
+      data: rows.map((row) => `${row.detected_samples}/${sampleCount}`),
+    }),
+    yAxis: valueAxis({ name: 'features', nameTextStyle: { color: chartTheme.muted, fontSize: 9 } }),
+    series: [
+      {
+        name: 'Features',
+        type: 'bar',
+        barMaxWidth: 34,
+        data: rows.map((row) => ({
+          value: Number(row.features || 0),
+          itemStyle: {
+            color: row.detected_samples === sampleCount ? chartTheme.teal : row.detected_samples <= 1 ? chartTheme.faint : chartTheme.sky,
+            borderRadius: [3, 3, 0, 0],
+          },
+        })),
+        label: { show: true, position: 'top', color: chartTheme.muted, fontSize: 8.5, formatter: (params) => fmtInt(params.value) },
+      },
+    ],
+  }
+}
+
+function blankRatioOption(polSummary) {
+  const bins = polSummary?.blank_ratio_histogram || []
+  if (!bins.length || !bins.some((bin) => Number(bin.count) > 0)) return null
+  return {
+    animationDuration: 400,
+    grid: baseGrid({ top: 16, bottom: 48, left: 54, right: 18 }),
+    tooltip: tooltip({
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: (params) => {
+        const bin = bins[params?.[0]?.dataIndex]
+        return bin ? `blank / non-blank mean intensity ratio ${bin.label}<br/>features: ${fmtInt(bin.count)}` : ''
+      },
+    }),
+    xAxis: categoryAxis({
+      name: 'blank / non-blank mean intensity ratio',
+      nameLocation: 'middle',
+      nameGap: 34,
+      nameTextStyle: { color: chartTheme.muted, fontSize: 9 },
+      data: bins.map((bin) => bin.label),
+      axisLabel: { color: chartTheme.inkSoft, fontSize: 8.5, rotate: 24, interval: 0 },
+    }),
+    yAxis: valueAxis({ name: 'features', nameTextStyle: { color: chartTheme.muted, fontSize: 9 } }),
+    series: [
+      {
+        name: 'Features',
+        type: 'bar',
+        barMaxWidth: 36,
+        data: bins.map((bin) => ({
+          value: Number(bin.count || 0),
+          itemStyle: {
+            color: bin.high_blank ? chartTheme.orange : String(bin.label).startsWith('0') ? chartTheme.slate : chartTheme.teal,
+            borderRadius: [3, 3, 0, 0],
+          },
+        })),
+        label: { show: true, position: 'top', color: chartTheme.muted, fontSize: 8.5, formatter: (params) => fmtInt(params.value) },
+      },
+    ],
+  }
 }
 
 function detectionOption(polSummary) {
@@ -337,6 +484,37 @@ watch(
             :chart-aria-label="`Detected feature fraction by sample for ${pol}`"
           />
         </div>
+
+        <div class="qc-chart-grid" v-if="correlationOption(polSummary) || completenessOption(polSummary) || blankRatioOption(polSummary)">
+          <ChartCard
+            v-if="correlationOption(polSummary)"
+            :title="`Sample correlation matrix · ${pol}`"
+            subtitle="Pairwise Pearson r on log1p consensus intensity across all samples · diagonal = 1 · blue positive, red negative."
+            :option="correlationOption(polSummary)"
+            height="310px"
+            :zoomable="false"
+            :chart-aria-label="`Sample correlation heatmap for ${pol}`"
+          />
+          <ChartCard
+            v-if="completenessOption(polSummary)"
+            :title="`Feature detection completeness · ${pol}`"
+            :subtitle="`Consensus features by number of samples with non-zero intensity · ${fmtInt(polSummary.features_total)} features`"
+            :option="completenessOption(polSummary)"
+            height="310px"
+            :zoomable="false"
+            :chart-aria-label="`Feature detection completeness histogram for ${pol}`"
+          />
+          <ChartCard
+            v-if="blankRatioOption(polSummary)"
+            class="qc-chart-wide"
+            :title="`Blank / non-blank intensity ratio · ${pol}`"
+            subtitle="Per-feature blank mean vs non-blank mean intensity across samples detected in non-blank samples · orange = blank at or above non-blank."
+            :option="blankRatioOption(polSummary)"
+            height="270px"
+            :zoomable="false"
+            :chart-aria-label="`Blank versus non-blank intensity ratio histogram for ${pol}`"
+          />
+        </div>
       </div>
 
       <div v-if="summary.limits?.length" class="wb-panel qc-limits">
@@ -467,6 +645,8 @@ watch(
 .qc-stat strong { color: var(--ink-strong); font-size: 15px; font-weight: 650; line-height: 1.3; }
 .qc-stat small { color: var(--faint); font-size: 9.5px; line-height: 1.4; }
 .qc-grid { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr); gap: 10px; align-items: start; }
+.qc-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
+.qc-chart-grid .qc-chart-wide { grid-column: 1 / -1; }
 .wb-panel { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .wb-panel-head h4 { color: var(--ink-strong); font-size: 12px; font-weight: 650; }
 .wb-panel-head p { margin-top: 2px; color: var(--faint); font-size: 10px; line-height: 1.4; }

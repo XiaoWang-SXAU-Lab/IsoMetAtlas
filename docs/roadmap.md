@@ -277,6 +277,15 @@ Acceptance criteria:
       component graph + filtered/paginated edge table; `LiveAnnotationView.vue`
       and `LiveNetworkView.vue`; real-run browser QA; `docs/live-step-views-20261224.md`).
 
+- [x] live step progress + per-step chart-depth parity (2026-12-25): read-only
+      `WorkflowStepProgress` derived from child jobs/artifacts with 500 ms
+      polling + animated `WorkbenchProgress.vue`; chart expansion across
+      Design (2), Features (landscape/quantified/completeness), QC (correlation
+      heatmap/completeness/blank histogram + legacy QC read-time enrichment),
+      Association (outcomes/rate), Pairing (evidence/status/mirror charts),
+      Network edge status, Pathway bubble/coverage; Inter + JetBrains Mono
+      typeface applied; `docs/workbench-progress-charts-font-20261225.md`.
+
 ## P3 — Functional context & performance
 
 - [x] live pathway over-representation panel (2026-12-25:

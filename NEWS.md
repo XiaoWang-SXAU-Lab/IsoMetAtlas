@@ -6,6 +6,20 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
 
 ### Added
 
+- **Typeface A (Inter + JetBrains Mono), live step progress, and chart-rich
+  workbench views** (2026-12-25): replaced Fira fonts with Inter Variable +
+  JetBrains Mono Variable; added `WorkflowStepProgress` (artifact-derived live
+  percent/stage/labels for feature detection, consensus, association,
+  isotope/mirror and other child jobs) with animated
+  `WorkbenchProgress.vue` and 500 ms polling; expanded per-step charts:
+  design (2), features overview landscape/coverage/completeness (3 new),
+  QC correlation heatmap/completeness/blank-ratio histogram (3 new, plus
+  read-time enrichment for older QC summaries), association outcomes/rate
+  (2 new), pairing evidence/pair-status/mirror charts (3 new), network edge
+  status chart, pathway enrichment bubble & coverage chart (2 new). Real QA on
+  a 29-sample gated run captured live progress and verified all chart counts;
+  Go tests/vet + 30 web tests + dev/release isolation scans pass.
+  Details: `docs/workbench-progress-charts-font-20261225.md`.
 - **Batch mzML upload + sample-information wizard** (2026-12-25): Design step
   multi-file picker/dropzone with 2-way concurrent upload queue, per-file
   status/retry/progress and filename-based preliminary roles/polarity; automatic

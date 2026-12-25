@@ -44,9 +44,10 @@ var workflowStepDefs = []workflowStepDef{
 
 type WorkflowStepView struct {
 	*WorkflowStep
-	Locked         bool     `json:"locked"`
-	LockedReason   string   `json:"locked_reason,omitempty"`
-	AllowedActions []string `json:"allowed_actions"`
+	Locked         bool                  `json:"locked"`
+	LockedReason   string                `json:"locked_reason,omitempty"`
+	AllowedActions []string              `json:"allowed_actions"`
+	Progress       *WorkflowStepProgress `json:"progress,omitempty"`
 }
 
 type WorkflowView struct {
@@ -167,6 +168,9 @@ func (m *Manager) buildWorkflowViewLocked(run *Run, meta *WorkflowRun) (*Workflo
 			view.LockedReason = fmt.Sprintf("Step %d (%s) must be approved first", steps[i-1].Position, steps[i-1].Title)
 		}
 		view.AllowedActions = workflowAllowedActions(step, view.Locked)
+		if step.State == WorkflowRunning {
+			view.Progress = m.workflowStepProgress(run, step)
+		}
 		if current == "" && step.State != WorkflowApproved && step.State != WorkflowStale {
 			current = step.StepKey
 		}

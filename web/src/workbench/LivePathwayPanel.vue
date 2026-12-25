@@ -105,6 +105,79 @@ const chartOption = computed(() => {
   }
 })
 
+const bubbleOption = computed(() => {
+  const rows = enrichment.value.filter((row) => Number(row.hits) > 0).slice(0, 40)
+  if (!rows.length) return null
+  return {
+    animationDuration: 400,
+    grid: baseGrid({ top: 16, bottom: 42, left: 58, right: 22 }),
+    tooltip: tooltip({
+      trigger: 'item',
+      formatter: (params) => {
+        const value = params.value || []
+        return `${escapeHtml(value[5])}<br/>fold ${fmt(value[0], 2)}× · hits ${value[2]} / ${value[6]}<br/>−log10(FDR) ${fmt(value[1], 2)} · p ${fmtSci(value[3])} · FDR ${fmtSci(value[4])}`
+      },
+    }),
+    xAxis: { ...valueAxis({ name: 'Fold enrichment (log scale)', nameTextStyle: { color: chartTheme.muted, fontSize: 9 }, axisLabel: { color: chartTheme.muted, fontSize: 8.5, fontFamily: 'monospace', formatter: (value) => `${Number(value)}×` } }), type: 'log', min: 0.001 },
+    yAxis: valueAxis({ name: '−log10(FDR)', nameTextStyle: { color: chartTheme.muted, fontSize: 9 }, axisLabel: { color: chartTheme.muted, fontSize: 8.5, fontFamily: 'monospace' } }),
+    series: [
+      {
+        name: 'Pathway enrichment',
+        type: 'scatter',
+        data: rows.map((row) => {
+          const fdr = Math.max(Number(row.fdr) || 0, 1e-300)
+          const fold = Math.max(Number(row.fold_enrichment) || 0, 0.01)
+          const hits = Number(row.hits) || 0
+          return {
+            value: [fold, -Math.log10(fdr), hits, Number(row.p_value) || 0, Number(row.fdr) || 0, String(row.pathway_name || ''), Number(row.pathway_size) || 0],
+            symbolSize: Math.min(34, 10 + Math.sqrt(hits) * 5),
+            itemStyle: {
+              color: Number(row.fdr) < 0.05 ? chartTheme.orange : chartTheme.teal,
+              opacity: 0.78,
+              borderColor: '#fff',
+              borderWidth: 1,
+            },
+          }
+        }),
+      },
+    ],
+  }
+})
+
+const coverageOption = computed(() => {
+  const rows = [...foreground.value].sort((a, b) => Number(b.pathway_count) - Number(a.pathway_count)).slice(0, 12)
+  if (!rows.length) return null
+  return {
+    animationDuration: 400,
+    grid: baseGrid({ top: 8, bottom: 28, left: 116, right: 42 }),
+    tooltip: tooltip({
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: (params) => {
+        const row = rows[params?.[0]?.dataIndex]
+        if (!row) return ''
+        const names = (row.pathways || []).slice(0, 6).map((pathway) => pathway.pathway_name).join(' · ')
+        return `${row.kegg_id} · ${escapeHtml(row.compound_name)}<br/>${row.pathway_count} pathway${row.pathway_count === 1 ? '' : 's'}: ${escapeHtml(names)}${row.pathway_count > 6 ? ' …' : ''}`
+      },
+    }),
+    xAxis: valueAxis({ name: 'mapped pathways', nameTextStyle: { color: chartTheme.muted, fontSize: 9 }, minInterval: 1 }),
+    yAxis: categoryAxis({
+      data: rows.map((row) => `${row.kegg_id} ${row.compound_name || ''}`.trim()),
+      inverse: true,
+      axisLabel: { color: chartTheme.inkSoft, fontSize: 9, width: 104, overflow: 'truncate' },
+    }),
+    series: [
+      {
+        name: 'Mapped pathways',
+        type: 'bar',
+        barMaxWidth: 16,
+        data: rows.map((row) => ({ value: Number(row.pathway_count) || 0, itemStyle: { color: chartTheme.teal, borderRadius: [0, 3, 3, 0] } })),
+        label: { show: true, position: 'right', color: chartTheme.muted, fontSize: 8.5, formatter: (params) => String(params.value) },
+      },
+    ],
+  }
+})
+
 async function loadPathway() {
   if (!props.run?.id) return
   const seq = ++requestSeq
@@ -267,6 +340,27 @@ watch([query, sigOnly], () => {
           </article>
         </div>
 
+        <div class="pathway-secondary-grid">
+          <ChartCard
+            v-if="bubbleOption"
+            title="Pathway enrichment bubble"
+            subtitle="Fold enrichment vs −log10(FDR) · bubble size = hits · orange = FDR &lt; 0.05; log-scaled x axis."
+            :option="bubbleOption"
+            height="300px"
+            :zoomable="false"
+            chart-aria-label="Bubble scatter plot of pathway fold enrichment and FDR"
+          />
+          <ChartCard
+            v-if="coverageOption"
+            title="Foreground KEGG compounds by pathway coverage"
+            subtitle="How many mapped pathways contain each accepted foreground compound (top 12)."
+            :option="coverageOption"
+            height="300px"
+            :zoomable="false"
+            chart-aria-label="Bar chart of mapped pathway count per foreground KEGG compound"
+          />
+        </div>
+
         <article class="pathway-card">
           <header class="pathway-card-head pathway-card-head--filters">
             <div>
@@ -361,6 +455,7 @@ watch([query, sigOnly], () => {
 .pathway-stat strong { color: var(--ink-strong); font-size: 16px; font-weight: 650; line-height: 1.25; }
 .pathway-stat small { color: var(--faint); font-size: 9px; line-height: 1.4; }
 .pathway-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 10px; align-items: stretch; }
+.pathway-secondary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
 .pathway-card { min-width: 0; padding: 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
 .pathway-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .pathway-card-head h4 { color: var(--ink-strong); font-size: 11.5px; font-weight: 650; }
@@ -397,7 +492,7 @@ watch([query, sigOnly], () => {
 .pathway-boundaries ul { margin: 5px 0 0; padding-left: 16px; }
 .spin { animation: pathway-spin .9s linear infinite; }
 @keyframes pathway-spin { to { transform: rotate(360deg); } }
-@media (max-width: 1100px) { .pathway-grid { grid-template-columns: minmax(0, 1fr); } .pathway-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { .pathway-grid, .pathway-secondary-grid { grid-template-columns: minmax(0, 1fr); } .pathway-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) {
   .pathway-head { flex-direction: column; }
   .pathway-head-actions { width: 100%; justify-content: flex-start; }

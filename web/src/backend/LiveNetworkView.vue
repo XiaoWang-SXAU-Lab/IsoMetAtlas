@@ -238,7 +238,7 @@ const edgeKindOption = computed(() => {
       name: 'Edges',
       nameTextStyle: { color: chartTheme.muted, fontSize: 10 },
       splitNumber: 3,
-      axisLabel: { color: chartTheme.muted, fontSize: 9, fontFamily: "'Fira Code Variable', monospace", formatter: compactNumber },
+      axisLabel: { color: chartTheme.muted, fontSize: 9, fontFamily: "'JetBrains Mono Variable', monospace", formatter: compactNumber },
     }),
     yAxis: categoryAxis({
       data: all,
@@ -253,7 +253,7 @@ const edgeKindOption = computed(() => {
           value: counts[kind] || 0,
           itemStyle: { color: kindColor(kind), borderRadius: [0, 3, 3, 0] },
         })),
-        label: { show: true, position: 'right', color: chartTheme.muted, fontSize: 9, fontFamily: "'Fira Code Variable', monospace" },
+        label: { show: true, position: 'right', color: chartTheme.muted, fontSize: 9, fontFamily: "'JetBrains Mono Variable', monospace" },
       },
     ],
   }
@@ -280,8 +280,45 @@ const componentTypeOption = computed(() => {
         type: 'bar',
         barMaxWidth: 26,
         itemStyle: { color: chartTheme.teal, borderRadius: [3, 3, 0, 0] },
-        label: { show: true, position: 'top', color: chartTheme.muted, fontSize: 9, fontFamily: "'Fira Code Variable', monospace" },
+        label: { show: true, position: 'top', color: chartTheme.muted, fontSize: 9, fontFamily: "'JetBrains Mono Variable', monospace" },
         data: labels.map((key) => counts[key]),
+      },
+    ],
+  }
+})
+
+const edgeStatusOption = computed(() => {
+  if (!available.value) return null
+  const counts = edgeStatusCounts.value || {}
+  const statuses = EDGE_STATUSES.filter((status) => counts[status] !== undefined)
+  const extra = Object.keys(counts).filter((status) => !EDGE_STATUSES.includes(status))
+  const all = [...statuses, ...extra]
+  if (!all.length) return null
+  const colors = { strong: chartTheme.teal, candidate: chartTheme.golden, unresolved: chartTheme.rose, recurrent: chartTheme.slate }
+  return {
+    animationDuration: 450,
+    grid: baseGrid({ top: 18, bottom: 30, left: 12, right: 30 }),
+    tooltip: tooltip({ trigger: 'axis', axisPointer: { type: 'shadow' } }),
+    xAxis: valueAxis({
+      name: 'Edges',
+      nameTextStyle: { color: chartTheme.muted, fontSize: 10 },
+      splitNumber: 3,
+      axisLabel: { color: chartTheme.muted, fontSize: 9, fontFamily: "'JetBrains Mono Variable', monospace", formatter: compactNumber },
+    }),
+    yAxis: categoryAxis({
+      data: all,
+      axisLabel: { color: chartTheme.inkSoft, fontSize: 10.5 },
+    }),
+    series: [
+      {
+        name: 'Edges',
+        type: 'bar',
+        barMaxWidth: 18,
+        data: all.map((status) => ({
+          value: counts[status] || 0,
+          itemStyle: { color: colors[status] || chartTheme.sky, borderRadius: [0, 3, 3, 0] },
+        })),
+        label: { show: true, position: 'right', color: chartTheme.muted, fontSize: 9, fontFamily: "'JetBrains Mono Variable', monospace" },
       },
     ],
   }
@@ -366,7 +403,7 @@ const graphOption = computed(() => {
           position: 'bottom',
           color: chartTheme.inkSoft,
           fontSize: 10,
-          fontFamily: "'Fira Code Variable', monospace",
+          fontFamily: "'JetBrains Mono Variable', monospace",
         },
         lineStyle: { color: '#94a3b8', width: 1.5, curveness: 0.12 },
         emphasis: { focus: 'adjacency', lineStyle: { width: 3 } },
@@ -494,6 +531,14 @@ const componentFields = computed(() => {
           :option="componentTypeOption"
           height="235px"
           chart-aria-label="Component counts by edge type"
+        />
+        <ChartCard
+          v-if="edgeStatusOption"
+          title="Edge status mix"
+          subtitle="Stored edge support status counts: strong, candidate, unresolved and recurrent."
+          :option="edgeStatusOption"
+          height="235px"
+          chart-aria-label="Feature network edge counts by support status"
         />
       </div>
 

@@ -42,12 +42,39 @@ type qcBlankStats struct {
 	BlankOverNonBlankMedianRatio float64 `json:"blank_over_nonblank_median_ratio,omitempty"`
 }
 
+type qcCorrelationSample struct {
+	SampleID string `json:"sample_id"`
+	Role     string `json:"role"`
+	Group    string `json:"group,omitempty"`
+}
+
+type qcCorrelationMatrix struct {
+	Samples           []qcCorrelationSample `json:"samples"`
+	Values            [][]float64           `json:"values"`
+	FeaturesEvaluated int                   `json:"features_evaluated"`
+	Note              string                `json:"note"`
+}
+
+type qcCompletenessBin struct {
+	DetectedSamples int `json:"detected_samples"`
+	Features        int `json:"features"`
+}
+
+type qcRatioBin struct {
+	Label string `json:"label"`
+	Count int    `json:"count"`
+	High  bool   `json:"high_blank,omitempty"`
+}
+
 type qcPolaritySummary struct {
-	FeaturesTotal int              `json:"features_total"`
-	Samples       []qcSampleStat   `json:"samples"`
-	RoleCounts    map[string]int   `json:"role_counts"`
-	QCReplicates  qcReplicateStats `json:"qc_replicates"`
-	Blank         qcBlankStats     `json:"blank"`
+	FeaturesTotal         int                  `json:"features_total"`
+	Samples               []qcSampleStat       `json:"samples"`
+	RoleCounts            map[string]int       `json:"role_counts"`
+	QCReplicates          qcReplicateStats     `json:"qc_replicates"`
+	Blank                 qcBlankStats         `json:"blank"`
+	CorrelationMatrix     *qcCorrelationMatrix `json:"correlation_matrix,omitempty"`
+	DetectionCompleteness []qcCompletenessBin  `json:"detection_completeness,omitempty"`
+	BlankRatioHistogram   []qcRatioBin         `json:"blank_ratio_histogram,omitempty"`
 }
 
 type qcSummary struct {
@@ -289,6 +316,63 @@ func computeQCAssessment(run *Run) (*qcSummary, string, error) {
 			})
 		}
 
+		// Sample-level correlation matrix (log1p Pearson across all consensus features).
+		if len(manifestByPolarity) >= 2 && featureCount > 0 {
+			n := len(manifestByPolarity)
+			matrixSamples := make([]qcCorrelationSample, n)
+			logValues := make([][]float64, n)
+			values := make([][]float64, n)
+			for i, sample := range manifestByPolarity {
+				matrixSamples[i] = qcCorrelationSample{SampleID: sample.SampleID, Role: sample.Role, Group: sample.Group}
+				raw := sampleValues[strings.ToLower(sample.SampleID)]
+				logs := make([]float64, featureCount)
+				for feature := 0; feature < featureCount; feature++ {
+					value := 0.0
+					if feature < len(raw) {
+						value = raw[feature]
+					}
+					logs[feature] = math.Log1p(value)
+				}
+				logValues[i] = logs
+				row := make([]float64, n)
+				values[i] = row
+			}
+			for i := 0; i < n; i++ {
+				values[i][i] = 1
+				for j := i + 1; j < n; j++ {
+					corr, ok := pearson(logValues[i], logValues[j])
+					if !ok {
+						corr = 0
+					}
+					corr = math.Round(corr*10000) / 10000
+					values[i][j] = corr
+					values[j][i] = corr
+				}
+			}
+			polSummary.CorrelationMatrix = &qcCorrelationMatrix{
+				Samples: matrixSamples, Values: values, FeaturesEvaluated: featureCount,
+				Note: "Pearson r on log1p consensus intensity across all features; diagonal = 1.",
+			}
+		}
+		// Feature detection completeness: features by number of samples with non-zero intensity.
+		completenessCounts := make([]int, len(manifestByPolarity)+1)
+		for feature := 0; feature < featureCount; feature++ {
+			detected := 0
+			for _, sample := range manifestByPolarity {
+				values := sampleValues[strings.ToLower(sample.SampleID)]
+				if feature < len(values) && values[feature] > 0 {
+					detected++
+				}
+			}
+			completenessCounts[detected]++
+		}
+		polSummary.DetectionCompleteness = make([]qcCompletenessBin, 0, len(completenessCounts))
+		for detected, count := range completenessCounts {
+			if count > 0 || detected == 0 || detected == len(manifestByPolarity) {
+				polSummary.DetectionCompleteness = append(polSummary.DetectionCompleteness, qcCompletenessBin{DetectedSamples: detected, Features: count})
+			}
+		}
+
 		// QC replicate metrics.
 		qcSamples := make([]pipelineManifestSample, 0)
 		for _, sample := range manifestByPolarity {
@@ -415,6 +499,44 @@ func computeQCAssessment(run *Run) (*qcSummary, string, error) {
 					BlankSignalFraction:          float64(blankSignal) / float64(detectedNonblank),
 					BlankOverNonBlankMedianRatio: ratio,
 				}
+				type binDef struct {
+					label     string
+					upper     float64
+					highBlank bool
+				}
+				bins := []binDef{
+					{"0 (blank zero)", 0, false},
+					{"0–0.01", 0.01, false},
+					{"0.01–0.05", 0.05, false},
+					{"0.05–0.1", 0.1, false},
+					{"0.1–0.25", 0.25, false},
+					{"0.25–0.5", 0.5, false},
+					{"0.5–1", 1.0, false},
+					{"≥1 (blank ≥ non-blank)", math.Inf(1), true},
+				}
+				counts := make([]int, len(bins))
+				for _, value := range ratios {
+					switch {
+					case value <= 0:
+						counts[0]++
+					default:
+						placed := false
+						for i := 1; i < len(bins); i++ {
+							if value < bins[i].upper {
+								counts[i]++
+								placed = true
+								break
+							}
+						}
+						if !placed {
+							counts[len(counts)-1]++
+						}
+					}
+				}
+				polSummary.BlankRatioHistogram = make([]qcRatioBin, len(bins))
+				for i, bin := range bins {
+					polSummary.BlankRatioHistogram[i] = qcRatioBin{Label: bin.label, Count: counts[i], High: bin.highBlank}
+				}
 			}
 		}
 		summary.Polarities[pol] = polSummary
@@ -452,6 +574,7 @@ func (m *Manager) GetQCAssessment(runID string) (map[string]any, error) {
 	if err := json.Unmarshal(data, &summary); err != nil {
 		return nil, fmt.Errorf("parse QC summary: %w", err)
 	}
+	m.attachQCChartExtras(run, summary)
 	out["available"] = true
 	out["summary"] = summary
 	out["path"] = path

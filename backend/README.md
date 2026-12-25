@@ -319,6 +319,13 @@ is handled inside the store. On API startup, any job or run left
 `queued`/`running` by a crash or restart is marked failed with an
 "interrupted by API restart" error, and both can be retried explicitly.
 
+- Live step progress (2026-12-25): `GET /api/runs/{id}/workflow` steps include
+  `progress` while running (artifact-derived counts/labels for FeatureFinder
+  outputs, consensus TSVs, association files, child jobs); new
+  `GET /api/runs/{id}/feature-overview?polarity=` returns consensus RT × m/z
+  landscape, per-sample detection and completeness; QC summaries include
+  correlation matrix/completeness/blank-ratio histogram (older summaries
+  enriched at read time without modifying files).
 - Batch sample information (2026-12-25): `samples` store adds
   `injection_order`, `batch` and `metadata_json` (custom fields). Update with
   `PATCH /api/projects/{id}/samples` (`{updates:[...]}` atomic validation +
