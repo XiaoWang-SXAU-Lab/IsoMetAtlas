@@ -101,6 +101,37 @@ func (s *Server) getSample(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, sample)
 }
 
+type sampleBatchUpdateRequest struct {
+	Updates []jobs.SampleUpdate `json:"updates"`
+}
+
+func (s *Server) batchUpdateSamples(w http.ResponseWriter, r *http.Request) {
+	var req sampleBatchUpdateRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	updated, err := s.manager.UpdateSamples(r.PathValue("id"), req.Updates)
+	if err != nil {
+		writeMappedError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"samples": updated, "updated": len(updated)})
+}
+
+func (s *Server) updateSample(w http.ResponseWriter, r *http.Request) {
+	var req jobs.SampleUpdate
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	req.SampleID = r.PathValue("sampleId")
+	updated, err := s.manager.UpdateSamples(r.PathValue("id"), []jobs.SampleUpdate{req})
+	if err != nil {
+		writeMappedError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated[0])
+}
+
 func (s *Server) deleteSample(w http.ResponseWriter, r *http.Request) {
 	if err := s.manager.DeleteSample(r.PathValue("id"), r.PathValue("sampleId")); err != nil {
 		writeMappedError(w, err)

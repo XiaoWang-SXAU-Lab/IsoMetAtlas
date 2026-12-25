@@ -14,15 +14,18 @@ import (
 )
 
 type designLockSample struct {
-	SampleID     string `json:"sample_id"`
-	Role         string `json:"role"`
-	Group        string `json:"group,omitempty"`
-	Polarity     string `json:"polarity"`
-	NormalizedID string `json:"normalized_id"`
-	MzMLPath     string `json:"mzml_path"`
-	MzMLRel      string `json:"mzml_rel,omitempty"`
-	Bytes        int64  `json:"bytes"`
-	SHA256       string `json:"sha256"`
+	SampleID       string            `json:"sample_id"`
+	Role           string            `json:"role"`
+	Group          string            `json:"group,omitempty"`
+	Polarity       string            `json:"polarity"`
+	NormalizedID   string            `json:"normalized_id"`
+	InjectionOrder int               `json:"injection_order,omitempty"`
+	Batch          string            `json:"batch,omitempty"`
+	Metadata       map[string]string `json:"metadata,omitempty"`
+	MzMLPath       string            `json:"mzml_path"`
+	MzMLRel        string            `json:"mzml_rel,omitempty"`
+	Bytes          int64             `json:"bytes"`
+	SHA256         string            `json:"sha256"`
 }
 
 type designLock struct {
@@ -58,9 +61,17 @@ func (m *Manager) writeDesignLock(run *Run) (string, string, error) {
 		lock.ProjectName = project.Name
 	}
 	for _, entry := range manifest.Samples {
+		var metadata map[string]string
+		if len(entry.Metadata) > 0 {
+			metadata = make(map[string]string, len(entry.Metadata))
+			for k, v := range entry.Metadata {
+				metadata[k] = v
+			}
+		}
 		item := designLockSample{
 			SampleID: entry.SampleID, Role: entry.Role, Group: entry.Group,
 			Polarity: entry.Polarity, NormalizedID: entry.NormalizedID,
+			InjectionOrder: entry.InjectionOrder, Batch: entry.Batch, Metadata: metadata,
 			MzMLPath: entry.MzMLPath, MzMLRel: entry.MzMLRel,
 		}
 		if sample, ok := m.store.GetSample(run.ProjectID, entry.SampleID); ok {

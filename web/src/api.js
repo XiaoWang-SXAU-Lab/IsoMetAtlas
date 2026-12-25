@@ -83,6 +83,16 @@ export const api = {
       body: form,
     })
   },
+  updateSample: (projectId, sampleId, payload) =>
+    request(
+      `/api/projects/${encodeURIComponent(projectId)}/samples/${encodeURIComponent(sampleId)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+    ),
+  batchUpdateSamples: (projectId, updates) =>
+    request(`/api/projects/${encodeURIComponent(projectId)}/samples`, {
+      method: 'PATCH',
+      body: JSON.stringify({ updates }),
+    }),
   deleteSample: (projectId, sampleId) =>
     request(
       `/api/projects/${encodeURIComponent(projectId)}/samples/${encodeURIComponent(sampleId)}`,

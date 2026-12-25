@@ -611,3 +611,56 @@ func TestOpenMSContainmentFromServerPackage(t *testing.T) {
 		t.Fatalf("expected 404 for unknown api path, got %d", resp.StatusCode)
 	}
 }
+
+func TestBatchUpdateSamplesAPI(t *testing.T) {
+	ts := testServer(t)
+	status, project := doJSONRequest(t, "POST", ts.URL+"/api/projects", map[string]any{"name": "sample info api"})
+	if status != 201 {
+		t.Fatalf("create project: %d", status)
+	}
+	projectID := project["id"].(string)
+	sourceDir := t.TempDir()
+	for _, name := range []string{"QC_01.mzML", "C12_01.mzML"} {
+		path := filepath.Join(sourceDir, name)
+		if err := os.WriteFile(path, []byte("bytes-"+name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		status, sample := doJSONRequest(t, "POST", ts.URL+"/api/projects/"+projectID+"/samples", map[string]any{
+			"sample_id": strings.TrimSuffix(name, ".mzML"), "role": "unknown", "polarity": "neg", "mzml_path": path,
+		})
+		if status != 201 {
+			t.Fatalf("register %s: %d %v", name, status, sample)
+		}
+	}
+	updates := []map[string]any{
+		{"sample_id": "QC_01", "role": "qc", "polarity": "neg", "normalized_id": "QC_01", "group": "QC", "injection_order": 1, "batch": "Batch A", "metadata": map[string]string{"treated": "no", "plate": "P1"}},
+		{"sample_id": "C12_01", "role": "mock", "polarity": "pos", "normalized_id": "C12_01", "group": "Mock", "injection_order": 2, "batch": "Batch A", "metadata": map[string]string{"treated": "yes"}},
+	}
+	status, result := doJSONRequest(t, "PATCH", ts.URL+"/api/projects/"+projectID+"/samples", map[string]any{"updates": updates})
+	if status != 200 || int(result["updated"].(float64)) != 2 {
+		t.Fatalf("batch update failed: %d %v", status, result)
+	}
+	samples := result["samples"].([]any)
+	first := samples[0].(map[string]any)
+	if first["injection_order"].(float64) != 1 || first["batch"] != "Batch A" || first["metadata"].(map[string]any)["treated"] != "no" {
+		t.Fatalf("unexpected sample info: %v", first)
+	}
+	// Reference blank rejection through API.
+	doJSONRequest(t, "PATCH", ts.URL+"/api/projects/"+projectID, map[string]any{"reference_sample": "QC_01"})
+	status, _ = doJSONRequest(t, "PATCH", ts.URL+"/api/projects/"+projectID+"/samples/QC_01", map[string]any{
+		"role": "blank", "polarity": "neg", "normalized_id": "QC_01",
+	})
+	if status != 400 {
+		t.Fatalf("expected 400 reference blank rejection, got %d", status)
+	}
+	status, _ = doJSONRequest(t, "PATCH", ts.URL+"/api/projects/"+projectID+"/samples/QC_01", map[string]any{
+		"role": "qc", "polarity": "pos", "normalized_id": "C12_01",
+	})
+	if status != 409 {
+		t.Fatalf("expected 409 duplicate normalized id, got %d", status)
+	}
+	status, _ = doJSONRequest(t, "PATCH", ts.URL+"/api/projects/"+projectID+"/samples", map[string]any{"updates": []any{}})
+	if status != 400 {
+		t.Fatalf("expected 400 empty updates, got %d", status)
+	}
+}

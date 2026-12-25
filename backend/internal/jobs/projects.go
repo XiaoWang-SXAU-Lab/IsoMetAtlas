@@ -11,12 +11,28 @@ import (
 )
 
 type SampleInput struct {
-	SampleID     string
-	Role         string
-	Polarity     string
-	NormalizedID string
-	Group        string
-	SourceName   string
+	SampleID       string
+	Role           string
+	Polarity       string
+	NormalizedID   string
+	Group          string
+	SourceName     string
+	InjectionOrder int
+	Batch          string
+	Metadata       map[string]string
+}
+
+// SampleUpdate is a complete replacement of user-editable sample information.
+// The sample_id identifies the stored row and cannot be renamed here.
+type SampleUpdate struct {
+	SampleID       string            `json:"sample_id"`
+	Role           string            `json:"role"`
+	Polarity       string            `json:"polarity"`
+	NormalizedID   string            `json:"normalized_id"`
+	Group          string            `json:"group"`
+	InjectionOrder int               `json:"injection_order"`
+	Batch          string            `json:"batch"`
+	Metadata       map[string]string `json:"metadata"`
 }
 
 type ProjectPatch struct {
@@ -128,6 +144,84 @@ func (m *Manager) ProjectDir(projectID string) string {
 	return filepath.Join(m.cfg.DataDir, "projects", projectID)
 }
 
+var reservedSampleMetadataKeys = map[string]bool{
+	"sample_id": true, "role": true, "polarity": true, "group": true,
+	"group_name": true, "normalized_id": true, "injection_order": true,
+	"batch": true, "reference": true, "reference_sample": true,
+	"file": true, "filename": true, "mzml_path": true, "bytes": true,
+	"sha256": true, "created_at": true,
+}
+
+func normalizeSampleMetadata(metadata map[string]string) (map[string]string, error) {
+	if len(metadata) == 0 {
+		return nil, nil
+	}
+	if len(metadata) > 50 {
+		return nil, invalidf("too many custom sample fields (max 50)")
+	}
+	out := make(map[string]string, len(metadata))
+	seenLower := map[string]string{}
+	for rawKey, rawValue := range metadata {
+		key := strings.TrimSpace(rawKey)
+		if key == "" {
+			return nil, invalidf("custom sample field name must not be empty")
+		}
+		if len(key) > 64 {
+			return nil, invalidf("custom sample field %q is too long (max 64 bytes)", key)
+		}
+		for _, r := range key {
+			if r < 0x20 || r == 0x7f {
+				return nil, invalidf("custom sample field name must not contain control characters")
+			}
+		}
+		lower := strings.ToLower(key)
+		if reservedSampleMetadataKeys[lower] {
+			return nil, invalidf("custom sample field %q conflicts with a built-in sample field", key)
+		}
+		if previous, ok := seenLower[lower]; ok {
+			return nil, invalidf("custom sample fields %q and %q differ only by case", previous, key)
+		}
+		seenLower[lower] = key
+		value := strings.TrimSpace(rawValue)
+		if len(value) > 1000 {
+			return nil, invalidf("custom sample field %q value is too long (max 1000 bytes)", key)
+		}
+		for _, r := range value {
+			if r < 0x20 && r != '\n' && r != '\t' || r == 0x7f {
+				return nil, invalidf("custom sample field %q value contains control characters", key)
+			}
+		}
+		if value == "" {
+			continue
+		}
+		out[key] = value
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
+func validateSampleBatch(batch string) (string, error) {
+	batch = strings.TrimSpace(batch)
+	if len(batch) > 128 {
+		return "", invalidf("batch is too long (max 128 bytes)")
+	}
+	for _, r := range batch {
+		if r < 0x20 || r == 0x7f {
+			return "", invalidf("batch must not contain control characters")
+		}
+	}
+	return batch, nil
+}
+
+func validateInjectionOrder(value int) (int, error) {
+	if value < 0 || value > 1000000 {
+		return 0, invalidf("injection_order must be between 0 (unset) and 1000000")
+	}
+	return value, nil
+}
+
 func (m *Manager) AddSample(projectID string, input SampleInput, sourcePath string) (*Sample, error) {
 	m.sampleMu.Lock()
 	defer m.sampleMu.Unlock()
@@ -173,6 +267,18 @@ func (m *Manager) AddSample(projectID string, input SampleInput, sourcePath stri
 	}
 	if strings.ContainsAny(group, "/\\\x00") || len(group) > 128 {
 		return nil, invalidf("group is not a valid label")
+	}
+	injectionOrder, err := validateInjectionOrder(input.InjectionOrder)
+	if err != nil {
+		return nil, err
+	}
+	batch, err := validateSampleBatch(input.Batch)
+	if err != nil {
+		return nil, err
+	}
+	metadata, err := normalizeSampleMetadata(input.Metadata)
+	if err != nil {
+		return nil, err
 	}
 
 	sourcePath = strings.TrimSpace(sourcePath)
@@ -244,17 +350,20 @@ func (m *Manager) AddSample(projectID string, input SampleInput, sourcePath stri
 	}
 
 	sample := &Sample{
-		ProjectID:    projectID,
-		SampleID:     sampleID,
-		Role:         role,
-		Group:        group,
-		Polarity:     polarity,
-		NormalizedID: normalized,
-		MzMLPath:     target,
-		MzMLRel:      rel,
-		Bytes:        size,
-		SHA256:       sha,
-		CreatedAt:    now(),
+		ProjectID:      projectID,
+		SampleID:       sampleID,
+		Role:           role,
+		Group:          group,
+		Polarity:       polarity,
+		NormalizedID:   normalized,
+		MzMLPath:       target,
+		MzMLRel:        rel,
+		Bytes:          size,
+		SHA256:         sha,
+		InjectionOrder: injectionOrder,
+		Batch:          batch,
+		Metadata:       metadata,
+		CreatedAt:      now(),
 	}
 	if err := m.store.AddSample(sample); err != nil {
 		_ = os.Remove(target)
@@ -349,6 +458,111 @@ func ingestFile(sourcePath, target string, maxBytes int64, expectedSize int64) (
 	}
 	cleanup = false
 	return hex.EncodeToString(hasher.Sum(nil)), written, nil
+}
+
+// UpdateSamples validates then atomically applies complete sample information
+// replacements (role, polarity, normalized ID, group, injection order, batch
+// and custom metadata). Running or approved analyses keep their snapshotted
+// manifests; only future gated analyses see the updated project samples.
+func (m *Manager) UpdateSamples(projectID string, updates []SampleUpdate) ([]*Sample, error) {
+	m.sampleMu.Lock()
+	defer m.sampleMu.Unlock()
+	project, ok := m.store.GetProject(projectID)
+	if !ok {
+		return nil, notFoundf("project %q not found", projectID)
+	}
+	if len(updates) == 0 {
+		return nil, invalidf("at least one sample update is required")
+	}
+	if len(updates) > 5000 {
+		return nil, invalidf("too many sample updates (max 5000)")
+	}
+	existing := m.store.ListSamples(projectID)
+	byID := make(map[string]*Sample, len(existing))
+	for _, sample := range existing {
+		byID[sample.SampleID] = sample
+	}
+	updated := make([]*Sample, 0, len(updates))
+	seenUpdate := map[string]bool{}
+	for _, input := range updates {
+		sampleID := strings.TrimSpace(input.SampleID)
+		if sampleID == "" {
+			return nil, invalidf("sample_id is required in every update")
+		}
+		if seenUpdate[sampleID] {
+			return nil, invalidf("duplicate sample_id %q in sample updates", sampleID)
+		}
+		seenUpdate[sampleID] = true
+		current, ok := byID[sampleID]
+		if !ok {
+			return nil, notFoundf("sample %q not found in project %q", sampleID, projectID)
+		}
+		role, err := normalizeRole(input.Role)
+		if err != nil {
+			return nil, err
+		}
+		polarity := strings.ToLower(strings.TrimSpace(input.Polarity))
+		if polarity != "pos" && polarity != "neg" {
+			return nil, invalidf(`polarity for sample %q must be "pos" or "neg"`, sampleID)
+		}
+		normalized := strings.TrimSpace(input.NormalizedID)
+		if normalized == "" {
+			return nil, invalidf("normalized_id for sample %q must not be empty", sampleID)
+		}
+		if err := validateRelComponent("normalized_id", normalized); err != nil {
+			return nil, invalidf("%s", err.Error())
+		}
+		group := strings.TrimSpace(input.Group)
+		if group == "" {
+			group = defaultGroupForRole(role)
+		}
+		if strings.ContainsAny(group, "/\\\x00") || len(group) > 128 {
+			return nil, invalidf("group for sample %q is not a valid label", sampleID)
+		}
+		injectionOrder, err := validateInjectionOrder(input.InjectionOrder)
+		if err != nil {
+			return nil, err
+		}
+		batch, err := validateSampleBatch(input.Batch)
+		if err != nil {
+			return nil, err
+		}
+		metadata, err := normalizeSampleMetadata(input.Metadata)
+		if err != nil {
+			return nil, err
+		}
+		if project.ReferenceSample != "" && project.ReferenceSample == sampleID && role == "blank" {
+			return nil, invalidf("reference sample %q must not be blank; select another reference first", sampleID)
+		}
+		cp := cloneSample(current)
+		cp.Role = role
+		cp.Polarity = polarity
+		cp.NormalizedID = normalized
+		cp.Group = group
+		cp.InjectionOrder = injectionOrder
+		cp.Batch = batch
+		cp.Metadata = metadata
+		updated = append(updated, cp)
+		byID[sampleID] = cp
+	}
+	// Validate normalized-ID uniqueness on the final project state before any
+	// row is changed, so a failed batch cannot leave partial updates behind.
+	seenNorm := map[string]string{}
+	for _, sample := range byID {
+		key := sample.Polarity + "\x00" + strings.ToLower(sample.NormalizedID)
+		if other, exists := seenNorm[key]; exists && other != sample.SampleID {
+			return nil, conflictf("normalized_id %q is already used for polarity %s (samples %q and %q)", sample.NormalizedID, sample.Polarity, other, sample.SampleID)
+		}
+		seenNorm[key] = sample.SampleID
+	}
+	if err := m.store.UpdateSamples(projectID, updated); err != nil {
+		return nil, err
+	}
+	out := make([]*Sample, 0, len(updated))
+	for _, sample := range updated {
+		out = append(out, cloneSample(sample))
+	}
+	return out, nil
 }
 
 func (m *Manager) ListSamples(projectID string) ([]*Sample, error) {

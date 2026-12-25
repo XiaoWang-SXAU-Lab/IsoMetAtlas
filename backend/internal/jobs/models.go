@@ -37,17 +37,20 @@ type Project struct {
 }
 
 type Sample struct {
-	ProjectID    string `json:"project_id"`
-	SampleID     string `json:"sample_id"`
-	Role         string `json:"role"`
-	Group        string `json:"group"`
-	Polarity     string `json:"polarity"`
-	NormalizedID string `json:"normalized_id"`
-	MzMLPath     string `json:"mzml_path,omitempty"`
-	MzMLRel      string `json:"mzml_rel,omitempty"`
-	Bytes        int64  `json:"bytes"`
-	SHA256       string `json:"sha256,omitempty"`
-	CreatedAt    string `json:"created_at"`
+	ProjectID      string            `json:"project_id"`
+	SampleID       string            `json:"sample_id"`
+	Role           string            `json:"role"`
+	Group          string            `json:"group"`
+	Polarity       string            `json:"polarity"`
+	NormalizedID   string            `json:"normalized_id"`
+	MzMLPath       string            `json:"mzml_path,omitempty"`
+	MzMLRel        string            `json:"mzml_rel,omitempty"`
+	Bytes          int64             `json:"bytes"`
+	SHA256         string            `json:"sha256,omitempty"`
+	InjectionOrder int               `json:"injection_order,omitempty"`
+	Batch          string            `json:"batch,omitempty"`
+	Metadata       map[string]string `json:"metadata,omitempty"`
+	CreatedAt      string            `json:"created_at"`
 }
 
 type RunStep struct {
@@ -167,6 +170,12 @@ func cloneSample(s *Sample) *Sample {
 		return nil
 	}
 	cp := *s
+	if s.Metadata != nil {
+		cp.Metadata = make(map[string]string, len(s.Metadata))
+		for k, v := range s.Metadata {
+			cp.Metadata[k] = v
+		}
+	}
 	return &cp
 }
 

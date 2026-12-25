@@ -6,6 +6,20 @@ Notable changes are recorded here using a Keep a Changelog style and SemVer.
 
 ### Added
 
+- **Batch mzML upload + sample-information wizard** (2026-12-25): Design step
+  multi-file picker/dropzone with 2-way concurrent upload queue, per-file
+  status/retry/progress and filename-based preliminary roles/polarity; automatic
+  post-upload `SampleInfoWizard` with CSV/TSV sample_info import (aliases,
+  matched/unmatched feedback, auto-added custom columns), template download,
+  inline/bulk editing (role, polarity, group, normalized ID, injection order,
+  batch, reference) and arbitrary `+ Add column` custom fields; sample table
+  shows batch/injection/custom columns; local-path registration removed from
+  UI (API retained for server automation). Backend adds sample
+  `injection_order`/`batch`/`metadata`, migration, transactional
+  `PATCH /api/projects/{id}/samples` (+ single), manifest/design-lock snapshot,
+  tests and real 1440/390 QA (`docs/batch-sample-upload-20261225.md`).
+  Typeface option preview page is ready at `/font-preview.html`; app font
+  change awaits user selection.
 - **Live pathway over-representation panel (P3)** (2026-12-25):
   `GET /api/runs/{id}/pathway?polarity=` computes hypergeometric ORA with BH
   FDR over curated **accepted** candidates mapped through a user-supplied

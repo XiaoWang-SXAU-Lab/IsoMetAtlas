@@ -23,13 +23,16 @@ normalizes to `#/workbench`).
 - Sidebar: project selector/new project, gated run selector/new gated analysis,
   current step state, step params, run/retry/stop/revision, reviewer/actor.
 - Main: 7-step navigator + step content:
-  design (`WorkbenchDesignStep.vue`), features (`LiveRunResults` +
-  `FeatureExplorer`), QC (`WorkbenchQcStep.vue` with sidebar filter preset
-  preview/apply), association (`LiveRunResults` + `LiveEvidenceBrowser`),
-  isotope/mirror (`LiveRunResults` + `LivePairingView` pair & mirror table),
-  network (`LiveNetworkView`), annotation/release (`LiveAnnotationView`,
-  `LiveLibraryReview`, `LiveLibraryRelease`). Review bar approves/requests
-  revision with required note; approved steps unlock the next.
+  design (`WorkbenchDesignStep.vue` + `SampleInfoWizard.vue`: batch multi-file
+  upload queue, CSV/TSV sample_info import, bulk/inline metadata editing,
+  custom columns, injection order/batch; local-path register removed from UI),
+  features (`LiveRunResults` + `FeatureExplorer`), QC (`WorkbenchQcStep.vue`
+  with sidebar filter preset preview/apply), association (`LiveRunResults` +
+  `LiveEvidenceBrowser`), isotope/mirror (`LiveRunResults` + `LivePairingView`
+  pair & mirror table), network (`LiveNetworkView`), annotation/release
+  (`LiveAnnotationView`, `LiveLibraryReview`, `LivePathwayPanel`,
+  `LiveLibraryRelease`). Review bar approves/requests revision with required
+  note; approved steps unlock the next.
 - `#/` — homepage; primary CTAs open Live Workbench, legacy demo is secondary.
 
 ## Homepage legacy demo (`#/`)
@@ -321,7 +324,7 @@ src/styles/ + src/styles.css   warm-paper + deep-ink design tokens
 
 src/main.release.js            release entry (Live Workbench only)
 src/release/ReleaseApp.vue     release router: normalizes any non-workbench hash to #/workbench
-src/workbench/                 LiveWorkbench + WorkbenchDesignStep/WorkbenchQcStep
+src/workbench/                 LiveWorkbench + WorkbenchDesignStep/SampleInfoWizard/sampleInfo.js + WorkbenchQcStep
 scripts/legacy-isolation.mjs   shared forbidden legacy modules + fixture markers
 scripts/verify-release-dist.mjs post-build dist scan (run by npm run build:release)
 src/backend/BackendView.vue  live projects, upload/register, run config, run/step/job viewer

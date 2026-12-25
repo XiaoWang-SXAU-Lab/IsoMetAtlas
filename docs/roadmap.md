@@ -170,7 +170,11 @@ Acceptance criteria:
 - [x] invoke OpenMS container and Rust CLI with isolated run directories;
 - [x] upload/register mzML, choose reference sample and parameters
       (2026-12-24: project/sample CRUD, multipart upload + path registration
-      with managed copies/SHA-256, reference sample validation, pipeline config);
+      with managed copies/SHA-256, reference sample validation, pipeline config;
+      2026-12-25: batch multi-file upload + sample-information wizard with
+      CSV/TSV import, custom columns, injection order/batch metadata and
+      design-lock snapshot; local-path register hidden from UI, API retained;
+      `docs/batch-sample-upload-20261225.md`);
 - [x] status, logs, cancellation, retries and restart recovery
       (2026-12-24: failed/cancelled job/run retry; interrupted jobs/runs marked
       failed with retry hint on API startup);

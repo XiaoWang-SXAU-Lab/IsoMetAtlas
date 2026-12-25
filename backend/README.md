@@ -319,6 +319,14 @@ is handled inside the store. On API startup, any job or run left
 `queued`/`running` by a crash or restart is marked failed with an
 "interrupted by API restart" error, and both can be retried explicitly.
 
+- Batch sample information (2026-12-25): `samples` store adds
+  `injection_order`, `batch` and `metadata_json` (custom fields). Update with
+  `PATCH /api/projects/{id}/samples` (`{updates:[...]}` atomic validation +
+  transaction) or `PATCH /api/projects/{id}/samples/{sampleId}`. Manifest and
+  gated design lock include these fields. Register-local-path
+  `POST /api/projects/{id}/samples` remains for server/CLI automation even
+  though the Live Workbench UI uses batch upload + wizard.
+
 ## Gated workflow (P0.1 backend)
 
 Gated runs execute the live analysis as seven human-approved steps and reuse

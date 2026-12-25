@@ -19,13 +19,16 @@ type pipelineManifest struct {
 }
 
 type pipelineManifestSample struct {
-	SampleID     string `json:"sample_id"`
-	Polarity     string `json:"polarity"`
-	Role         string `json:"role"`
-	Group        string `json:"group"`
-	NormalizedID string `json:"normalized_id"`
-	MzMLPath     string `json:"mzml_path"`
-	MzMLRel      string `json:"mzml_rel"`
+	SampleID       string            `json:"sample_id"`
+	Polarity       string            `json:"polarity"`
+	Role           string            `json:"role"`
+	Group          string            `json:"group"`
+	NormalizedID   string            `json:"normalized_id"`
+	InjectionOrder int               `json:"injection_order,omitempty"`
+	Batch          string            `json:"batch,omitempty"`
+	Metadata       map[string]string `json:"metadata,omitempty"`
+	MzMLPath       string            `json:"mzml_path"`
+	MzMLRel        string            `json:"mzml_rel"`
 }
 
 func normalizePipelineConfig(cfg PipelineConfig) (PipelineConfig, error) {
@@ -233,14 +236,24 @@ func (m *Manager) prepareRun(projectID string, rawCfg PipelineConfig) (*Run, []s
 		Samples:         make([]pipelineManifestSample, 0, len(selected)),
 	}
 	for _, sample := range selected {
+		var metadata map[string]string
+		if len(sample.Metadata) > 0 {
+			metadata = make(map[string]string, len(sample.Metadata))
+			for k, v := range sample.Metadata {
+				metadata[k] = v
+			}
+		}
 		manifest.Samples = append(manifest.Samples, pipelineManifestSample{
-			SampleID:     sample.SampleID,
-			Polarity:     sample.Polarity,
-			Role:         sample.Role,
-			Group:        sample.Group,
-			NormalizedID: sample.NormalizedID,
-			MzMLPath:     sample.MzMLPath,
-			MzMLRel:      sample.MzMLRel,
+			SampleID:       sample.SampleID,
+			Polarity:       sample.Polarity,
+			Role:           sample.Role,
+			Group:          sample.Group,
+			NormalizedID:   sample.NormalizedID,
+			InjectionOrder: sample.InjectionOrder,
+			Batch:          sample.Batch,
+			Metadata:       metadata,
+			MzMLPath:       sample.MzMLPath,
+			MzMLRel:        sample.MzMLRel,
 		})
 	}
 	if err := writeJSON(manifestPath, manifest); err != nil {

@@ -158,6 +158,9 @@ func (s *Store) migrate() error {
 			mzml_rel TEXT NOT NULL DEFAULT '',
 			bytes INTEGER NOT NULL DEFAULT 0,
 			sha256 TEXT NOT NULL DEFAULT '',
+			injection_order INTEGER NOT NULL DEFAULT 0,
+			batch TEXT NOT NULL DEFAULT '',
+			metadata_json TEXT NOT NULL DEFAULT '{}',
 			created_at TEXT NOT NULL,
 			PRIMARY KEY (project_id, sample_id)
 		);`,
@@ -267,7 +270,31 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("migrate store: %w", err)
 		}
 	}
+	// Additive sample-info columns for existing databases. SQLite has no
+	// ADD COLUMN IF NOT EXISTS, so duplicate-column errors are ignored.
+	columns := []struct{ table, column, definition string }{
+		{"samples", "injection_order", "INTEGER NOT NULL DEFAULT 0"},
+		{"samples", "batch", "TEXT NOT NULL DEFAULT ''"},
+		{"samples", "metadata_json", "TEXT NOT NULL DEFAULT '{}'"},
+	}
+	for _, entry := range columns {
+		if err := s.addColumnIfMissing(entry.table, entry.column, entry.definition); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func (s *Store) addColumnIfMissing(table, column, definition string) error {
+	_, err := s.exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition)
+	if err == nil {
+		return nil
+	}
+	lower := strings.ToLower(err.Error())
+	if strings.Contains(lower, "duplicate column") || strings.Contains(lower, "already exists") {
+		return nil
+	}
+	return fmt.Errorf("migrate %s.%s: %w", table, column, err)
 }
 
 func mustJSON(value any) string {
@@ -490,13 +517,18 @@ func (s *Store) AddSample(sample *Sample) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	metadataJSON := "{}"
+	if len(sample.Metadata) > 0 {
+		metadataJSON = mustJSON(sample.Metadata)
+	}
 	_, err := s.exec(`
 		INSERT INTO samples (
 			project_id, sample_id, role, group_name, polarity, normalized_id,
-			mzml_path, mzml_rel, bytes, sha256, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			mzml_path, mzml_rel, bytes, sha256, injection_order, batch, metadata_json, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		sample.ProjectID, sample.SampleID, sample.Role, sample.Group, sample.Polarity,
-		sample.NormalizedID, sample.MzMLPath, sample.MzMLRel, sample.Bytes, sample.SHA256, sample.CreatedAt,
+		sample.NormalizedID, sample.MzMLPath, sample.MzMLRel, sample.Bytes, sample.SHA256,
+		sample.InjectionOrder, sample.Batch, metadataJSON, sample.CreatedAt,
 	)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") ||
@@ -509,15 +541,23 @@ func (s *Store) AddSample(sample *Sample) error {
 }
 
 const sampleColumns = `project_id, sample_id, role, group_name, polarity, normalized_id,
-	mzml_path, mzml_rel, bytes, sha256, created_at`
+	mzml_path, mzml_rel, bytes, sha256, injection_order, batch, metadata_json, created_at`
 
 func scanSample(scanner interface{ Scan(...any) error }) (*Sample, error) {
 	var sample Sample
+	var metadataJSON string
 	if err := scanner.Scan(
 		&sample.ProjectID, &sample.SampleID, &sample.Role, &sample.Group, &sample.Polarity,
-		&sample.NormalizedID, &sample.MzMLPath, &sample.MzMLRel, &sample.Bytes, &sample.SHA256, &sample.CreatedAt,
+		&sample.NormalizedID, &sample.MzMLPath, &sample.MzMLRel, &sample.Bytes, &sample.SHA256,
+		&sample.InjectionOrder, &sample.Batch, &metadataJSON, &sample.CreatedAt,
 	); err != nil {
 		return nil, err
+	}
+	if metadataJSON != "" && metadataJSON != "{}" {
+		var metadata map[string]string
+		if err := json.Unmarshal([]byte(metadataJSON), &metadata); err == nil && len(metadata) > 0 {
+			sample.Metadata = metadata
+		}
 	}
 	return &sample, nil
 }
@@ -554,6 +594,55 @@ func (s *Store) ListSamples(projectID string) []*Sample {
 		out = append(out, sample)
 	}
 	return out
+}
+
+// UpdateSamples persists complete sample-info replacements in one
+// transaction so a failed row leaves every row untouched.
+func (s *Store) UpdateSamples(projectID string, samples []*Sample) error {
+	if len(samples) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin sample update: %w", err)
+	}
+	rollback := true
+	defer func() {
+		if rollback {
+			_ = tx.Rollback()
+		}
+	}()
+	for _, sample := range samples {
+		metadataJSON := "{}"
+		if len(sample.Metadata) > 0 {
+			metadataJSON = mustJSON(sample.Metadata)
+		}
+		res, err := tx.Exec(s.q(`
+			UPDATE samples
+			SET role = ?, group_name = ?, polarity = ?, normalized_id = ?,
+				injection_order = ?, batch = ?, metadata_json = ?
+			WHERE project_id = ? AND sample_id = ?`),
+			sample.Role, sample.Group, sample.Polarity, sample.NormalizedID,
+			sample.InjectionOrder, sample.Batch, metadataJSON, projectID, sample.SampleID,
+		)
+		if err != nil {
+			lower := strings.ToLower(err.Error())
+			if strings.Contains(lower, "unique") || strings.Contains(lower, "constraint") {
+				return conflictf("normalized_id %q is already used for polarity %s", sample.NormalizedID, sample.Polarity)
+			}
+			return fmt.Errorf("update sample %q: %w", sample.SampleID, err)
+		}
+		if affected, _ := res.RowsAffected(); affected == 0 {
+			return notFoundf("sample %q not found", sample.SampleID)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit sample update: %w", err)
+	}
+	rollback = false
+	return nil
 }
 
 func (s *Store) DeleteSample(projectID, sampleID string) error {

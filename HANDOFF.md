@@ -1,5 +1,77 @@
 # 开发交接 · 2026-12-02
 
+## 2026-12-25 批量 mzML 上传 + Sample Information Wizard + 字体预览
+
+- 用户反馈三项：① Live Workbench 标题字体不好看，需要几个预览方案供选择；
+  ② 上传只能单文件、设置 sample info 太麻烦，应支持多选批量上传 + 上传后
+  widget 设置 sample info + 可直接上传 sample_info 表 + 自动扩展自定义列 +
+  injection order / batch；③ Register local mzML path 是否冗余。
+- 已实现（commit 待提交）：
+  - `WorkbenchDesignStep.vue` 重写：去掉单文件表单与本地路径注册 UI；新增大
+    dropzone/多选文件 input（multiple），待上传列表/总大小、2 并发上传队列、
+    每文件状态（Queued/Uploading/Uploaded/Failed + 错误）、进度条、Retry
+    failed、Dismiss、自动删除/跳过非 mzML/已存在 sample；上传完成后自动读取
+    `listSamples` 并打开 `SampleInfoWizard`（新上传行高亮 new）。文件名启发式：
+    QC/BK/C12/C13/mock/label/standard 角色 + pos/neg 极性；preliminary metadata
+    由 header 传入上传。项目样本表新增 Batch、Injection、所有自定义列。
+  - 新 `SampleInfoWizard.vue`（Teleport 模态、桌面/移动响应式）：
+    CSV/TSV sample_info 上传（parse + 按 sample_id/filename 匹配，别名列映射，
+    额外列自动加入 custom columns；显示 matched/unmatched/warnings）；下载
+    template CSV；手动表格（Select all/行 checkbox/bulk Role·Polarity·Group·
+    Batch 应用/sequential injection order/+ Add column/remove column/Reference
+    radio/校验/错误展示）；保存调用 batch API，随后 PATCH project reference；
+    已有样本可点 Edit sample information 重新打开。
+  - 新 `web/src/workbench/sampleInfo.js` 纯函数：文件名角色/极性推断、
+    CSV/TSV 解析（引号/分隔符/别名/额外列/injection/reference）、draft 合并、
+    template CSV；`web/test/sample-info.test.mjs` 4 tests。
+  - 后端 sample 模型新增 `InjectionOrder`、`Batch`、`Metadata map[string]string`；
+    SQLite/PostgreSQL migration 给 samples 加 `injection_order`/`batch`/
+    `metadata_json`（`addColumnIfMissing` 忽略已有列）；Store scan/insert/事务
+    `UpdateSamples`；`Manager.UpdateSamples` 先整体校验（角色/极性/normalized/
+    group/order/batch/metadata 保留字段、reference 不能 blank、最终状态
+    normalized 唯一、未知样本）再事务更新；`PATCH /api/projects/{id}/samples`
+    与 `PATCH /api/projects/{id}/samples/{sampleId}`（`projects_api.go` +
+    `server.go`）；`api.js` `batchUpdateSamples`/`updateSample`。
+  - manifest & design-lock sample 带入 injection_order/batch/metadata（omitempty），
+    新 gated analysis 的设计锁会快照这些信息（已有 run 不变）。
+  - 测试：`sample_info_test.go`（持久化/默认 group/批量失败原子性/重复
+    normalized 409/参考样本 blank/保留字段/负 order/未知 sample/manifest &
+    design lock 包含 metadata）；`TestBatchUpdateSamplesAPI`（批量+单条
+    PATCH 200/400/409）；Go `test ./...`/`vet ./...` 通过；web tests 26→30
+    pass；dev/release build + release isolation scan OK。
+  - Register local mzML path：UI 完全移除；API `POST /projects/{id}/samples`
+    与 backend tests/CLI 保留给服务器/自动化场景（原始文件已在本机/挂载盘时
+    避免浏览器重复上传）；桌面单用户流程中它仍复制进受管存储，确实冗余所以
+    不再出现在 UI。已向用户解释。
+  - 真实浏览器 QA（1440 & 390，`qa-tools/upload-wizard-ui.mjs`）：新建临时
+    项目一次选择 5 个 mzML → 全部成功/启发式 correct → wizard 自动打开 →
+    上传 sample_info.csv（5 匹配 + 1 未匹配忽略）→ 自动添加 treated/plate、
+    injection 1..5、Batch A/B、reference QC_01 → 手加 operator 列 + 填值 +
+    选中行 bulk group QA POS → 保存 → 表格显示全部字段 → Edit 重开保持 →
+    390 无页面横向溢出（modal 362、table wrapper 334/1223 内部滚动）、0
+    console/page errors；临时项目已通过 API 删除；demo 项目未改。
+    截图 `qa-tools/shots-redesign/{sample-wizard-uploaded-1440,sample-wizard-
+    imported-1440,sample-wizard-mobile-390,design-upload-wizard-saved-1440}.png`。
+- 字体预览（等用户决定，不要先改 app 字体）：
+  `~/Library/Caches/IsoMetAtlas-build/macos-arm64/font-preview/font-preview.html`
+  并复制到 `web-dist/font-preview.html` + `web-dist/font-preview/fonts/`，
+  办公室浏览器打开 `http://127.0.0.1:8080/font-preview.html`（static 无需
+  token）；5 个方案：Current(Fira Sans+Fira Code)、A Inter+JetBrains Mono、
+  B Manrope+JetBrains Mono、C IBM Plex Sans+IBM Plex Mono、D Newsreader serif
+  headings + Inter UI + JetBrains Mono；字体 packages 在 build root 用
+  `npm install --no-save` 装了（未改 package.json/lock）。截图
+  `qa-tools/shots-redesign/font-preview-1440.png`。用户选 A/B/C/D 或混合后
+  再安装 fontsource 依赖、改 tokens/标题样式、重跑 QA。
+- 运行状态：API 最新 binary 在 `0.0.0.0:8080` 带 token（token 文件 build root
+  `api-live.token`），dev `web-dist` 最新；preview 4173 仍 127.0.0.1（旧）。
+- 文档：新增 `docs/batch-sample-upload-20261225.md`；更新 NEWS/roadmap/
+  backend README/web README。
+- 注意：`web/build.sh` 会重写 `web-dist`，运行后要把 build root 的
+  `font-preview/font-preview.html` 和 `font-preview/fonts/` 重新复制回
+  `web-dist`（或直接从 build root preview 服务）以保持预览 URL。
+- 待办：用户选字体；sample metadata 如有需要后续可进 Review Pack/summary
+  展示（目前 manifest/design lock 已包含）；其它外部阻塞项同前。
+
 ## 2026-12-25 P3：Live pathway over-representation（annotation 后功能层）
 
 - 先同步状态：接手时发现另一会话已把 7 个本地提交（Feature Explorer、QC
